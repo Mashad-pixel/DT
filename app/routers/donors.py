@@ -9,11 +9,12 @@ from app.models import User
 from app.schemas import (
     DonorAvailabilityUpdate,
     DonorEligibilityResponse,
+    DonorInboxItem,
     DonorProfileCreate,
     DonorProfileResponse,
 )
 from app.security.dependencies import get_request_db, require_donor
-from app.services import profile_service
+from app.services import profile_service, request_service
 from app.services.eligibility import ELIGIBILITY_DISCLAIMER
 
 router = APIRouter(prefix="/donors", tags=["Donor Profile"])
@@ -118,3 +119,23 @@ def update_my_donor_availability(
         available=payload.available,
     )
     return DonorProfileResponse.model_validate(profile)
+
+
+@router.get(
+    "/me/inbox",
+    response_model=list[DonorInboxItem],
+    status_code=status.HTTP_200_OK,
+    summary="List urgent blood requests matched to the authenticated donor",
+)
+def get_my_donor_inbox(
+    current_user: User = Depends(require_donor),
+    db: Session = Depends(get_request_db),
+) -> list[DonorInboxItem]:
+    try:
+        return request_service.list_donor_inbox(db, user_id=current_user.id)
+    except request_service.ProfileMissingError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+

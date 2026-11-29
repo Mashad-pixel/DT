@@ -7,12 +7,13 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.config import Settings, get_settings
+from app.config import PROJECT_ROOT, Settings, get_settings
 from app.database import (
     DatabaseInitializationError,
     SessionLocal,
@@ -21,14 +22,19 @@ from app.database import (
     engine as default_engine,
     init_db,
 )
+from app.models import User
 from app.routers.auth import router as auth_router
 from app.routers.donors import router as donors_router
 from app.routers.hospitals import router as hospitals_router
+from app.routers.requests import router as requests_router
 from app.schemas import HealthResponse
 from app.security.dependencies import get_request_db
 from app.security.rate_limit import LoginRateLimiter
 
 logger = logging.getLogger(__name__)
+
+FRONTEND_DIR = PROJECT_ROOT / "frontend"
+FRONTEND_INDEX = FRONTEND_DIR / "index.html"
 
 _SENSITIVE_ERROR_FIELDS: frozenset[str] = frozenset(
     {
@@ -46,7 +52,9 @@ def _redact_sensitive_data(value: Any) -> Any:
     """Recursively strip sensitive keys from nested dictionaries or lists."""
     if isinstance(value, dict):
         return {
-            k: "[REDACTED]" if str(k).lower() in _SENSITIVE_ERROR_FIELDS else _redact_sensitive_data(v)
+            k: "[REDACTED]"
+            if str(k).lower() in _SENSITIVE_ERROR_FIELDS
+            else _redact_sensitive_data(v)
             for k, v in value.items()
         }
     if isinstance(value, list):
@@ -62,7 +70,6 @@ def _sanitize_validation_errors(raw_errors: list[Any]) -> list[dict[str, Any]]:
         loc = item.get("loc", ())
         loc_names = {str(part).lower() for part in loc}
 
-        # Ensure non-serializable exception objects in `ctx` are converted cleanly
         if "ctx" in item and isinstance(item["ctx"], dict):
             item["ctx"] = {
                 k: (str(v) if isinstance(v, Exception) else v)
@@ -109,6 +116,14 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                 target_engine=app_engine,
                 database_path=active_settings.database_path,
             )
+            if active_settings.app_env == "production":
+                from seed import seed_demo_dataset
+
+                with app_session_factory() as seed_session:
+                    user_count = seed_session.scalar(select(func.count()).select_from(User))
+                    if user_count == 0:
+                        seed_demo_dataset(seed_session)
+                        logger.info("Initialized demo dataset on empty production database.")
         except DatabaseInitializationError as exc:
             logger.error("Application startup aborted: %s", exc)
             app_engine.dispose()
@@ -124,8 +139,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         title=active_settings.app_name,
         version=active_settings.app_version,
         description=(
-            "Local backend API for matching urgent hospital blood requests "
-            "with compatible, eligible nearby donors."
+            "Local backend API and web platform for matching urgent hospital "
+            "blood requests with compatible, eligible nearby donors."
         ),
         docs_url="/docs",
         redoc_url="/redoc",
@@ -138,6 +153,13 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     application.state.session_factory = app_session_factory
     application.state.login_rate_limiter = login_rate_limiter
 
+    if FRONTEND_DIR.is_dir():
+        application.mount(
+            "/static",
+            StaticFiles(directory=str(FRONTEND_DIR)),
+            name="static",
+        )
+
     @application.exception_handler(RequestValidationError)
     async def validation_exception_handler(
         _request: Request,
@@ -148,20 +170,11 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             content={"detail": _sanitize_validation_errors(list(exc.errors()))},
         )
 
-    @application.get(
-        "/",
-        tags=["System"],
-        summary="Service welcome and documentation links",
-    )
-    def root(request: Request) -> dict[str, str]:
-        settings: Settings = request.app.state.settings
-        return {
-            "app": settings.app_name,
-            "version": settings.app_version,
-            "status": "online",
-            "docs": "/docs",
-            "health": "/health",
-        }
+    @application.get("/", include_in_schema=False)
+    @application.get("/donor", include_in_schema=False)
+    @application.get("/hospital", include_in_schema=False)
+    def serve_frontend() -> FileResponse:
+        return FileResponse(FRONTEND_INDEX, media_type="text/html")
 
     @application.get(
         "/health",
@@ -193,9 +206,22 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             foreign_keys_enabled=bool(fk_status == 1),
         )
 
+    @application.post(
+        "/demo/seed",
+        tags=["System"],
+        summary="Idempotently initialize demo hospitals, 36 donors, and sample requests",
+    )
+    def seed_demo_endpoint(
+        db: Session = Depends(get_request_db),
+    ) -> dict[str, object]:
+        from seed import seed_demo_dataset
+
+        return seed_demo_dataset(db)
+
     application.include_router(auth_router)
     application.include_router(donors_router)
     application.include_router(hospitals_router)
+    application.include_router(requests_router)
 
     return application
 

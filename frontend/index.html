@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blood Donor Match — Urgent Compatibility &amp; Eligibility Platform</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Sticky Top Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand">
+        <div class="brand-mark">B+</div>
+        <div>
+          <span class="brand-title">Blood Donor Match</span>
+          <span class="brand-subtitle">Compatibility &amp; Real-Time Eligibility</span>
+        </div>
+      </a>
+
+      <div class="topbar-right">
+        <span id="api-status-pill" class="status-pill">
+          <span class="status-dot"></span>
+          <span id="api-status-text">Connecting...</span>
+        </span>
+
+        <div id="nav-user-area" class="hidden">
+          <span class="user-chip">
+            <span id="nav-user-name">User</span>
+            <span id="nav-user-role" class="role-tag">donor</span>
+          </span>
+          <button id="btn-logout" type="button" class="btn btn-ghost btn-sm">Sign Out</button>
+        </div>
+
+        <a href="/docs" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">API Docs</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== 1. PUBLIC AUTH & LANDING VIEW ==================== -->
+    <section id="view-auth" class="auth-layout">
+      <div class="hero-panel">
+        <span class="eyebrow">Emergency Transfusion Matching</span>
+        <h1>Find Compatible, Eligible Nearby Blood Donors in Seconds</h1>
+        <p class="hero-lead">
+          Hospitals post urgent red-cell transfusion requests. Our engine filters donors by ABO/Rh compatibility,
+          live donation-interval &amp; health eligibility rules, and Haversine distance—sharing exact contact details
+          only after a donor accepts.
+        </p>
+
+        <div class="feature-grid">
+          <div class="feature-box">
+            <strong>ABO &amp; Rh Compatibility</strong>
+            <span>Exact red-cell matrix from universal O− donors to AB+ recipients.</span>
+          </div>
+          <div class="feature-box">
+            <strong>Live Eligibility Screening</strong>
+            <span>Age 18–65, ≥50 kg, 90d (male) / 120d (female) cooldown, and deferrals.</span>
+          </div>
+          <div class="feature-box">
+            <strong>Smart Radius Expansion</strong>
+            <span>Searches within 10 km first and auto-expands to 25 km if &lt;5 donors match.</span>
+          </div>
+          <div class="feature-box">
+            <strong>Privacy-First Coordinates</strong>
+            <span>Hospitals see approximate distance until a donor accepts the request.</span>
+          </div>
+        </div>
+
+        <div class="demo-launchpad">
+          <div class="demo-launchpad-header">
+            <h3>Instant Live Demo (36 Donors + 2 Hospitals)</h3>
+          </div>
+          <div class="demo-actions">
+            <button id="btn-demo-hospital" type="button" class="btn btn-primary btn-sm">
+              Launch Demo Hospital Dashboard
+            </button>
+            <button id="btn-demo-donor" type="button" class="btn btn-secondary btn-sm">
+              Launch Demo O− Donor Inbox
+            </button>
+          </div>
+          <p class="demo-hint">
+            Seeds realistic donors across all 8 blood groups and signs you right in so you can test matching &amp; maps immediately.
+          </p>
+        </div>
+
+        <div class="compat-card">
+          <h4>Red-Cell Recipient Compatibility Quick Reference</h4>
+          <div class="compat-pills">
+            <div class="compat-item"><b>O−</b> ← O−</div>
+            <div class="compat-item"><b>O+</b> ← O−, O+</div>
+            <div class="compat-item"><b>A−</b> ← O−, A−</div>
+            <div class="compat-item"><b>A+</b> ← O±, A±</div>
+            <div class="compat-item"><b>B−</b> ← O−, B−</div>
+            <div class="compat-item"><b>B+</b> ← O±, B±</div>
+            <div class="compat-item"><b>AB−</b> ← O−, A−, B−, AB−</div>
+            <div class="compat-item"><b>AB+</b> ← All 8 Groups</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sign In / Register Card -->
+      <div class="card">
+        <div class="tabs">
+          <button id="tab-login" type="button" class="tab-btn active">Sign In</button>
+          <button id="tab-register" type="button" class="tab-btn">Create Account</button>
+        </div>
+
+        <!-- Login Form -->
+        <form id="form-login">
+          <div class="form-group">
+            <label for="login-email">Email Address</label>
+            <input id="login-email" type="email" required placeholder="you@example.com" autocomplete="email" />
+          </div>
+          <div class="form-group">
+            <label for="login-password">Password</label>
+            <input id="login-password" type="password" required placeholder="Enter your password" autocomplete="current-password" />
+          </div>
+          <button id="btn-login-submit" type="submit" class="btn btn-primary btn-block">Sign In</button>
+        </form>
+
+        <!-- Register Form -->
+        <form id="form-register" class="hidden">
+          <div class="form-group">
+            <label for="reg-role">Account Type</label>
+            <select id="reg-role" required>
+              <option value="donor">Blood Donor</option>
+              <option value="hospital">Hospital / Blood Bank</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="reg-name">Full Name / Organization User</label>
+            <input id="reg-name" type="text" required minlength="2" maxlength="150" placeholder="e.g. Aarav Sharma" />
+          </div>
+          <div class="form-grid" style="margin-bottom: 0.9rem;">
+            <div class="form-group">
+              <label for="reg-email">Email Address</label>
+              <input id="reg-email" type="email" required placeholder="name@example.com" />
+            </div>
+            <div class="form-group">
+              <label for="reg-phone">Phone Number</label>
+              <input id="reg-phone" type="tel" required placeholder="+919876543210" />
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="reg-password">Password</label>
+              <input id="reg-password" type="password" required minlength="10" maxlength="128" placeholder="Min 10 chars" />
+            </div>
+            <div class="form-group">
+              <label for="reg-confirm">Confirm Password</label>
+              <input id="reg-confirm" type="password" required minlength="10" maxlength="128" placeholder="Repeat password" />
+            </div>
+          </div>
+          <ul class="pw-checklist" id="pw-rules">
+            <li data-rule="len">• 10+ chars</li>
+            <li data-rule="upper">• Uppercase</li>
+            <li data-rule="lower">• Lowercase</li>
+            <li data-rule="digit">• Number</li>
+            <li data-rule="special">• Symbol (!@#$)</li>
+          </ul>
+          <button id="btn-register-submit" type="submit" class="btn btn-primary btn-block">Create Account &amp; Sign In</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ==================== 2. DONOR PORTAL VIEW ==================== -->
+    <section id="view-donor" class="dashboard-grid hidden">
+      <div class="stack">
+        <!-- Eligibility & Availability Card -->
+        <div class="card">
+          <div class="card-header">
+            <h2>My Eligibility &amp; Availability</h2>
+            <button id="btn-toggle-availability" type="button" class="btn btn-secondary btn-sm hidden">
+              Pause Availability
+            </button>
+          </div>
+          <div id="donor-eligibility-box" class="empty-state">
+            Complete your donor profile on the right to compute your live donation eligibility and receive urgent alerts.
+          </div>
+        </div>
+
+        <!-- Matched Urgent Requests Inbox -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Urgent Blood Requests Inbox</h2>
+            <button id="btn-refresh-inbox" type="button" class="btn btn-ghost btn-sm">Refresh</button>
+          </div>
+          <div id="donor-inbox-list" class="request-list">
+            <div class="empty-state">No matched requests yet.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Donor Profile Form + Map -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Donor Medical &amp; Location Profile</h2>
+        </div>
+        <form id="form-donor-profile">
+          <div class="form-grid" style="margin-bottom: 0.9rem;">
+            <div class="form-group">
+              <label for="donor-blood-group">Blood Group</label>
+              <select id="donor-blood-group" required>
+                <option value="O-">O−</option>
+                <option value="O+">O+</option>
+                <option value="A-">A−</option>
+                <option value="A+">A+</option>
+                <option value="B-">B−</option>
+                <option value="B+">B+</option>
+                <option value="AB-">AB−</option>
+                <option value="AB+">AB+</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="donor-sex">Biological Sex</label>
+              <select id="donor-sex" required>
+                <option value="male">Male (90-day wait)</option>
+                <option value="female">Female (120-day wait)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid" style="margin-bottom: 0.9rem;">
+            <div class="form-group">
+              <label for="donor-dob">Date of Birth</label>
+              <input id="donor-dob" type="date" required value="1997-06-15" />
+            </div>
+            <div class="form-group">
+              <label for="donor-weight">Weight (kg)</label>
+              <input id="donor-weight" type="number" step="0.5" min="20" max="300" required value="68" />
+            </div>
+          </div>
+
+          <div class="form-grid" style="margin-bottom: 0.9rem;">
+            <div class="form-group">
+              <label for="donor-last-donation">Last Donation Date (optional)</label>
+              <input id="donor-last-donation" type="date" />
+              <small>Leave blank if you have never donated before.</small>
+            </div>
+            <div class="form-group">
+              <label for="donor-deferred-until">Temporary Deferral Until (optional)</label>
+              <input id="donor-deferred-until" type="date" />
+              <small>Set if recovering from recent illness or medication.</small>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Your Location (Click Map, Use GPS, or Pick Area)</label>
+            <div class="preset-row">
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-donor-gps">Use My GPS</button>
+              <button type="button" class="btn btn-ghost btn-sm preset-loc" data-target="donor" data-lat="12.9716" data-lon="77.5946">Central (MG Rd)</button>
+              <button type="button" class="btn btn-ghost btn-sm preset-loc" data-target="donor" data-lat="12.9352" data-lon="77.6245">Koramangala</button>
+              <button type="button" class="btn btn-ghost btn-sm preset-loc" data-target="donor" data-lat="12.9784" data-lon="77.6408">Indiranagar</button>
+            </div>
+            <div id="donor-map" class="map-box"></div>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="donor-lat">Latitude</label>
+                <input id="donor-lat" type="number" step="any" min="-90" max="90" required value="12.9716" />
+              </div>
+              <div class="form-group">
+                <label for="donor-lon">Longitude</label>
+                <input id="donor-lon" type="number" step="any" min="-180" max="180" required value="77.5946" />
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+              <input id="donor-available" type="checkbox" checked />
+              Available to receive urgent blood request alerts
+            </label>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block">Save Donor Profile</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ==================== 3. HOSPITAL PORTAL VIEW ==================== -->
+    <section id="view-hospital" class="dashboard-grid hidden">
+      <div class="stack">
+        <!-- Hospital Profile Card -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Hospital / Blood Bank Profile</h2>
+            <span id="hospital-verified-badge" class="badge badge-open hidden">Unverified</span>
+          </div>
+          <form id="form-hospital-profile">
+            <div class="form-group">
+              <label for="hospital-name">Hospital Name</label>
+              <input id="hospital-name" type="text" required maxlength="200" placeholder="e.g. City General Hospital" />
+            </div>
+            <div class="preset-row">
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-hospital-gps">Use My GPS</button>
+              <button type="button" class="btn btn-ghost btn-sm preset-loc" data-target="hospital" data-lat="12.9716" data-lon="77.5946">Central Bengaluru</button>
+              <button type="button" class="btn btn-ghost btn-sm preset-loc" data-target="hospital" data-lat="12.9352" data-lon="77.6245">South Campus</button>
+            </div>
+            <div class="form-grid" style="margin-bottom: 0.9rem;">
+              <div class="form-group">
+                <label for="hospital-lat">Latitude</label>
+                <input id="hospital-lat" type="number" step="any" min="-90" max="90" required value="12.9716" />
+              </div>
+              <div class="form-group">
+                <label for="hospital-lon">Longitude</label>
+                <input id="hospital-lon" type="number" step="any" min="-180" max="180" required value="77.5946" />
+              </div>
+            </div>
+            <button type="submit" class="btn btn-secondary btn-block">Save Hospital Profile</button>
+          </form>
+        </div>
+
+        <!-- Post Urgent Request Card -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Post Urgent Blood Request</h2>
+          </div>
+          <form id="form-create-request">
+            <div class="form-grid" style="margin-bottom: 0.9rem;">
+              <div class="form-group">
+                <label for="req-blood-group">Patient Blood Group</label>
+                <select id="req-blood-group" required>
+                  <option value="O-">O−</option>
+                  <option value="O+" selected>O+</option>
+                  <option value="A-">A−</option>
+                  <option value="A+">A+</option>
+                  <option value="B-">B−</option>
+                  <option value="B+">B+</option>
+                  <option value="AB-">AB−</option>
+                  <option value="AB+">AB+</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="req-units">Units Needed</label>
+                <input id="req-units" type="number" min="1" max="50" required value="2" />
+              </div>
+            </div>
+
+            <div class="form-grid" style="margin-bottom: 1rem;">
+              <div class="form-group">
+                <label for="req-urgency">Urgency Level</label>
+                <select id="req-urgency" required>
+                  <option value="critical">Critical (Immediate)</option>
+                  <option value="high" selected>High</option>
+                  <option value="normal">Normal</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="req-radius">Initial Search Radius (km)</label>
+                <input id="req-radius" type="number" step="1" min="1" max="200" required value="10" />
+              </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block">
+              Post Urgent Request &amp; Notify Eligible Donors
+            </button>
+          </form>
+        </div>
+
+        <!-- Hospital Requests List -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Posted Blood Requests</h2>
+            <button id="btn-refresh-requests" type="button" class="btn btn-ghost btn-sm">Refresh</button>
+          </div>
+          <div id="hospital-requests-list" class="request-list">
+            <div class="empty-state">Save your hospital profile and post a request to begin matching.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Map & Matched Donors Panel -->
+      <div class="stack">
+        <div class="card">
+          <div class="card-header">
+            <h2 id="matches-panel-title">Live Donor Match Map &amp; Responses</h2>
+          </div>
+          <div id="hospital-map" class="map-box tall"></div>
+          <div id="matches-detail-box">
+            <div class="empty-state">Select a blood request on the left to inspect matched donors and live acceptances.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. ADMIN OVERVIEW ==================== -->
+    <section id="view-admin" class="card hidden">
+      <h2>Administrator Account Active</h2>
+      <p>You are signed in as an administrator. Use the interactive <a href="/docs">Swagger API Documentation</a> for administrative inspection.</p>
+    </section>
+  </main>
+
+  <footer class="footer-note">
+    <span>
+      <strong>Medical Screening Notice:</strong> This application screens for preliminary blood compatibility and donation intervals only. Final medical clearance always occurs at a licensed blood bank or hospital.
+    </span>
+    <span><a href="/health" target="_blank" rel="noopener">System Health</a> · <a href="/docs" target="_blank" rel="noopener">Swagger UI</a></span>
+  </footer>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -387,3 +387,138 @@ class DonorResponseRead(BaseModel):
     donor_id: int
     status: DonorResponseStatus
     responded_at: Optional[datetime] = None
+
+
+class DonorRespondAction(StrEnum):
+    """Allowed donor actions on a matched urgent blood request."""
+
+    ACCEPT = "accept"
+    DECLINE = "decline"
+    CANCEL = "cancel"
+
+
+class BloodRequestCreate(BaseModel):
+    """Payload for POST /requests."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    blood_group: BloodGroup
+    units_needed: int = Field(ge=1, le=50)
+    urgency: RequestUrgency = RequestUrgency.HIGH
+    radius_km: float = Field(default=10.0, gt=0.0, le=200.0, allow_inf_nan=False)
+    latitude: Optional[float] = Field(
+        default=None, ge=-90.0, le=90.0, allow_inf_nan=False
+    )
+    longitude: Optional[float] = Field(
+        default=None, ge=-180.0, le=180.0, allow_inf_nan=False
+    )
+
+    @model_validator(mode="after")
+    def validate_coordinate_pair(self) -> "BloodRequestCreate":
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError(
+                "Both latitude and longitude must be provided together, or both omitted."
+            )
+        return self
+
+
+class BloodRequestUpdate(BaseModel):
+    """Payload for PATCH /requests/{id}."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    units_fulfilled: Optional[int] = Field(default=None, ge=0, le=100)
+    status: Optional[RequestStatus] = None
+
+
+class BloodRequestSummary(BaseModel):
+    """Hospital blood request with match and acceptance counts."""
+
+    id: int
+    hospital_id: int
+    hospital_name: str
+    blood_group: BloodGroup
+    units_needed: int
+    units_fulfilled: int
+    urgency: RequestUrgency
+    radius_km: float
+    effective_radius_km: float
+    radius_expanded: bool = False
+    latitude: float
+    longitude: float
+    status: RequestStatus
+    matched_count: int = 0
+    accepted_count: int = 0
+    created_at: datetime
+
+    @field_validator("created_at")
+    @classmethod
+    def normalize_created_ts(cls, value: datetime) -> datetime:
+        return ensure_utc_datetime(value)
+
+
+class MatchedDonorItem(BaseModel):
+    """Privacy-preserving matched donor item shown to the requesting hospital."""
+
+    response_id: int
+    donor_id: int
+    blood_group: BloodGroup
+    distance_km: float
+    status: DonorResponseStatus
+    responded_at: Optional[datetime] = None
+    latitude: float
+    longitude: float
+    location_precision: Literal["exact", "approximate"]
+    donor_name: Optional[str] = None
+    donor_phone: Optional[str] = None
+
+
+class RequestMatchesResponse(BaseModel):
+    """Response for GET /requests/{id}/matches."""
+
+    request: BloodRequestSummary
+    matches: list[MatchedDonorItem]
+
+
+class DonorInboxItem(BaseModel):
+    """Matched urgent blood request displayed in a donor's inbox."""
+
+    response_id: int
+    request_id: int
+    hospital_name: str
+    blood_group_needed: BloodGroup
+    units_needed: int
+    units_fulfilled: int
+    urgency: RequestUrgency
+    request_status: RequestStatus
+    distance_km: float
+    hospital_latitude: float
+    hospital_longitude: float
+    my_status: DonorResponseStatus
+    created_at: datetime
+    responded_at: Optional[datetime] = None
+
+    @field_validator("created_at")
+    @classmethod
+    def normalize_inbox_created_at(cls, value: datetime) -> datetime:
+        return ensure_utc_datetime(value)
+
+
+class DonorRespondRequest(BaseModel):
+    """Payload for POST /requests/{id}/respond."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: DonorRespondAction
+
+
+class DonorRespondResult(BaseModel):
+    """Result after a donor accepts, declines, or cancels a matched request."""
+
+    request_id: int
+    my_status: DonorResponseStatus
+    request_status: RequestStatus
+    units_needed: int
+    units_fulfilled: int
+    responded_at: datetime
+
