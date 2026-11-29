@@ -1109,10 +1109,38 @@ def record_donor_decision(
         resp.status = DonorResponseStatus.ACCEPTED.value
         resp.responded_at = now
         req.location_sharing_active = True
+        req.tracking_stage = "Donation Coordinated"
+        if req.requester_user_id:
+            from app.models import UserNotification
+
+            db.add(
+                UserNotification(
+                    user_id=req.requester_user_id,
+                    request_id=req.id,
+                    title="Donor Accepted Your Emergency Blood Need!",
+                    message=(
+                        f"{donor.user.name} ({donor.blood_group}) clicked ACCEPT on your request. "
+                        "Live coordination and route ETA are now active."
+                    ),
+                )
+            )
     else:
         resp.status = DonorResponseStatus.DECLINED.value
         resp.responded_at = now
         req.location_sharing_active = False
+        if req.requester_user_id:
+            from app.models import UserNotification
+
+            db.add(
+                UserNotification(
+                    user_id=req.requester_user_id,
+                    request_id=req.id,
+                    title="Donor Declined Emergency Request",
+                    message=(
+                        f"{donor.user.name} could not accept right now. Please contact the next nearby donor."
+                    ),
+                )
+            )
 
     db.commit()
     return get_emergency_request_session(req.id, donor_id=donor.id, db=db)

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Redobin — Emergency Blood Donor Finder &amp; Voluntary Donation Platform</title>
+  <title>Redoin — Emergency Blood Donor Finder &amp; Voluntary Donation Platform</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -42,7 +42,7 @@
             <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
           </svg>
         </span>
-        <span class="brand-name">Redobin</span>
+        <span class="brand-name">Redoin</span>
       </div>
       <button id="btn-close-drawer" type="button" class="icon-btn" aria-label="Close Menu">
         <svg class="svg-icon" viewBox="0 0 24 24">
@@ -54,14 +54,11 @@
 
     <div class="drawer-body">
       <div class="drawer-theme-box">
-        <div>
-          <strong style="display:block;font-size:0.86rem;">Drag or Tap Theme</strong>
-          <span id="theme-status-label" style="font-size:0.74rem;color:var(--text-soft);">Healthcare Light</span>
-        </div>
+        <strong style="font-size:0.82rem;">Theme</strong>
         <button
           id="drawer-theme-toggle"
           type="button"
-          class="blood-theme-switch"
+          class="blood-theme-switch compact"
           title="Drag left or right (or tap) to switch theme"
           aria-label="Drag or tap to switch theme"
         >
@@ -162,7 +159,7 @@
               <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
             </svg>
           </span>
-          <span class="brand-name">Redobin</span>
+          <span class="brand-name">Redoin</span>
         </a>
       </div>
 
@@ -215,7 +212,7 @@
         </div>
         <h2>Location Permission Required</h2>
         <p class="section-sub" style="margin:0.55rem 0 1.25rem;">
-          Location access was declined. Redobin requires location consent to identify compatible donors within a 5 km emergency radius safely.
+          Location access was declined. Redoin requires location consent to identify compatible donors within a 5 km emergency radius safely.
         </p>
         <button id="btn-retry-location" type="button" class="btn btn-primary btn-block">
           Grant Location Permission &amp; Continue
@@ -275,7 +272,7 @@
               <input id="login-remember" type="checkbox" checked />
               <span>Keep my session &amp; local cache saved on this laptop (24+ hours after closing) and allow 5 km matching.</span>
             </label>
-            <button id="btn-login-submit" type="submit" class="btn btn-primary btn-block">Sign In to Redobin</button>
+            <button id="btn-login-submit" type="submit" class="btn btn-primary btn-block">Sign In to Redoin</button>
           </form>
 
           <!-- Sign-Up Form (Saved once at registration: Name, +91 Mobile, Age, Male/Female Gender, Blood Group, City) -->
@@ -452,7 +449,7 @@
           </div>
         </div>
 
-        <!-- Active Live Location Session Banner (Preserved Redobin Feature) -->
+        <!-- Active Live Location Session Banner (Redoin Coordination) -->
         <div id="home-live-sharing-banner" class="card hidden" style="margin-bottom:1.35rem;border-color:var(--success-border);background:var(--success-soft);"></div>
 
         <!-- TWO PROMINENT MAIN CARDS (SECTION 4) -->
@@ -516,12 +513,39 @@
           </div>
         </div>
 
+        <!-- EMERGENCY USE ONLY & POST-TRANSFER DOCTOR WARNING + SMALL EMERGENCY DONATION GUIDE -->
+        <div class="emergency-warning-banner">
+          <div style="display:flex;align-items:flex-start;gap:0.75rem;margin-bottom:0.85rem;">
+            <svg class="svg-icon lg" style="color:var(--primary);margin-top:2px;" viewBox="0 0 24 24">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+            <div>
+              <h3 style="margin:0 0 0.25rem;color:var(--primary);">EMERGENCY USE ONLY — MANDATORY DOCTOR VISIT AFTER BLOOD TRANSFER</h3>
+              <p style="margin:0;font-size:0.88rem;line-height:1.5;">
+                <strong>Strict Warning:</strong> Redoin must be used <strong>strictly for genuine medical emergencies</strong>. Immediately after blood is transferred or transfused, the recipient (and the donor if feeling lightheaded) <strong>must visit and be examined by a qualified doctor</strong> to verify post-transfusion vitals, crossmatch recovery, and clinical safety.
+              </p>
+            </div>
+          </div>
+
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:0.95rem 1.1rem;">
+            <h4 style="margin:0 0 0.45rem;font-size:0.94rem;">Quick Guide: How to Donate Blood Safely in an Emergency</h4>
+            <div class="grid-4" style="gap:0.65rem;font-size:0.81rem;color:var(--text-muted);">
+              <div><strong>1. Verify Need:</strong> Confirm required blood group, pack count, and hospital ward readiness before departing.</div>
+              <div><strong>2. Hydrate &amp; Eat:</strong> Drink 500 ml of water, eat a light non-oily meal, and carry a valid government ID.</div>
+              <div><strong>3. Hospital Screening:</strong> Complete mandatory hemoglobin, BP, grouping, and lab crossmatch checks at the blood bank.</div>
+              <div><strong>4. Rest &amp; Follow Up:</strong> Rest 15 minutes after donating; ensure the patient sees a doctor immediately post-transfer.</div>
+            </div>
+          </div>
+        </div>
+
         <!-- ACTIVE EMERGENCY REQUESTS FEED -->
         <div style="margin-bottom:2.2rem;">
           <div class="section-header on-bg-heading">
             <div>
               <h2>Active Emergency Requests</h2>
-              <p class="section-sub">Live transfusion requests submitted on Redobin.</p>
+              <p class="section-sub">Live transfusion requests submitted on Redoin.</p>
             </div>
             <button type="button" class="btn btn-outline btn-sm" data-nav="request-blood">New Request</button>
           </div>
@@ -604,11 +628,11 @@
             <h2 class="on-bg-heading" style="margin-bottom:0.8rem;">Frequently Asked Questions</h2>
             <details class="faq-item">
               <summary><span>How does the platform work?</span><span>+</span></summary>
-              <div class="faq-body">Requesters post verified hospital blood needs, and Redobin matches consenting, compatible donors within a 5–20 km radius for direct coordination.</div>
+              <div class="faq-body">Requesters post verified hospital blood needs, and Redoin matches consenting, compatible donors within a 5–20 km radius for direct coordination.</div>
             </details>
             <details class="faq-item">
               <summary><span>Is registration free?</span><span>+</span></summary>
-              <div class="faq-body">Yes. Registration and donor connection on Redobin are 100% free. Blood donation is strictly voluntary and unpaid.</div>
+              <div class="faq-body">Yes. Registration and donor connection on Redoin are 100% free. Blood donation is strictly voluntary and unpaid.</div>
             </details>
             <details class="faq-item">
               <summary><span>How can I request blood?</span><span>+</span></summary>
@@ -643,9 +667,12 @@
         <div class="grid-2" style="align-items:start;">
           <div class="card">
             <h2>Instant Emergency Blood Request</h2>
-            <p class="section-sub" style="margin-bottom:1rem;">
-              Your profile details from login are already saved. Choose how many packs you need—Redobin suggests the nearest facility and builds your summary automatically.
+            <p class="section-sub" style="margin-bottom:0.75rem;">
+              Your profile details from login are already saved. Choose how many packs you need—Redoin suggests the nearest facility and builds your summary automatically.
             </p>
+            <div class="medical-notice" style="margin-top:0;">
+              <strong>Emergency Use Only:</strong> Use strictly for urgent medical emergencies. After blood is transferred, the patient must visit a doctor immediately for post-transfusion monitoring.
+            </div>
 
             <!-- Saved User Details Strip (Never Asked Again) -->
             <div id="er-saved-profile-strip" class="saved-user-strip"></div>
@@ -764,9 +791,12 @@
           </div>
 
           <div class="medical-notice" style="margin-bottom:0;">
-            <strong>Medical Compatibility Disclaimer:</strong> Blood-group matching here is preliminary. Final compatibility, crossmatching, and donor fitness must be confirmed by qualified medical professionals at the hospital.
+            <strong>Emergency Use Only &amp; Clinical Disclaimer:</strong> Blood-group matching here is preliminary. Use strictly in genuine emergencies, confirm crossmatching at the hospital, and visit a doctor immediately after blood transfer.
           </div>
         </div>
+
+        <!-- Live Traffic-Aware Route ETA Countdown Banner -->
+        <div id="active-eta-timer-banner" class="card hidden" style="margin-bottom:1.25rem;border-color:var(--primary);background:var(--accent);"></div>
 
         <div class="grid-2" style="align-items:start;margin-bottom:2rem;">
           <div class="card">
@@ -907,7 +937,7 @@
       <!-- ==================== VIEW 6: ABOUT US & DESIGN THINKING (SECTIONS 16 & 21) ==================== -->
       <section id="view-about" class="hidden">
         <div class="card" style="margin-bottom:1.5rem;background:linear-gradient(135deg, var(--surface) 0%, var(--accent) 100%);border-color:var(--accent-border);">
-          <span class="tagline-pill">About Redobin</span>
+          <span class="tagline-pill">About Redoin</span>
           <h1>Connecting Communities When Every Minute Matters</h1>
           <p style="font-size:1rem;color:var(--text-muted);max-width:780px;">
             “Our mission is to create a connected community where finding a potential blood donor becomes faster, simpler, and more accessible. We believe that technology can help bring people together when every minute matters.”
@@ -925,7 +955,7 @@
         <!-- DESIGN THINKING 5-STAGE SHOWCASE (SECTION 21) -->
         <div class="card">
           <h2>Human-Centered Design Thinking Framework</h2>
-          <p class="section-sub" style="margin-bottom:1.2rem;">How Redobin was researched, architected, and validated around real emergency needs.</p>
+          <p class="section-sub" style="margin-bottom:1.2rem;">How Redoin was researched, architected, and validated around real emergency needs.</p>
           <div class="grid-3">
             <div class="stat-card">
               <span class="pill pill-verified">1. Empathize</span>
@@ -1032,14 +1062,19 @@
         </form>
       </section>
 
-      <!-- ==================== VIEW 8: DONOR WHATSAPP DEEP-LINK RESPONSE ==================== -->
-      <section id="view-donor-respond" class="card hidden" style="max-width:540px;margin:0 auto;">
-        <span class="blood-badge" id="resp-blood-badge">O+</span>
-        <h2 style="margin-top:0.5rem;">Emergency Blood Request Near You</h2>
+      <!-- ==================== VIEW 8: DONOR WHATSAPP ACCEPT / REJECT RESPONDER ==================== -->
+      <section id="view-donor-respond" class="card hidden" style="max-width:560px;margin:0 auto;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;">
+          <span class="blood-badge" id="resp-blood-badge">O+</span>
+          <span class="pill pill-stage">Emergency Donor Decision</span>
+        </div>
+        <h2 style="margin-top:0.65rem;">Urgent Blood Need Near You</h2>
+        <p class="section-sub">Please choose whether you accept or reject this emergency blood request:</p>
         <pre id="resp-message-box" class="summary-pre"></pre>
+        <div id="resp-status-banner" class="medical-notice hidden"></div>
         <div class="form-row">
-          <button id="btn-donor-accept" type="button" class="btn btn-success">Accept &amp; Coordinate</button>
-          <button id="btn-donor-decline" type="button" class="btn btn-outline">Decline</button>
+          <button id="btn-donor-accept" type="button" class="btn btn-success btn-block">ACCEPT NEED</button>
+          <button id="btn-donor-decline" type="button" class="btn btn-primary btn-block">REJECT NEED</button>
         </div>
       </section>
 
@@ -1056,7 +1091,7 @@
                   <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
                 </svg>
               </span>
-              <span class="brand-name">Redobin</span>
+              <span class="brand-name">Redoin</span>
             </div>
             <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">
               Your Blood Can Be Someone’s Second Chance at Life. Connecting emergency transfusion needs with willing local donors within 5 km.
@@ -1086,10 +1121,10 @@
           <div>
             <h4 style="font-size:0.88rem;">Emergency Coordination</h4>
             <p style="font-size:0.84rem;color:var(--text-muted);margin:0 0 0.4rem;">
-              Support Desk: support@redobin.org
+              Support Desk: support@redoin.org
             </p>
             <p style="font-size:0.8rem;color:var(--text-soft);margin:0;">
-              For life-threatening emergencies, always contact your local hospital blood bank and emergency ambulance services first.
+              Emergency use only. Always consult a qualified doctor immediately after blood transfer.
             </p>
           </div>
         </div>

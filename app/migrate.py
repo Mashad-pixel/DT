@@ -29,6 +29,11 @@ _TABLE_ADDITIVE_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
         ("verified_donor", "BOOLEAN NOT NULL DEFAULT 0"),
         ("verified_donations_count", "INTEGER NOT NULL DEFAULT 0"),
         ("times_contacted", "INTEGER NOT NULL DEFAULT 0"),
+        ("bio", "VARCHAR(400)"),
+        ("packs_donated", "INTEGER NOT NULL DEFAULT 0"),
+        ("availability_rating", "FLOAT NOT NULL DEFAULT 4.7"),
+        ("donor_nature", "VARCHAR(80)"),
+        ("donor_review", "VARCHAR(400)"),
     ),
     "hospitals": (
         ("address", "VARCHAR(300)"),

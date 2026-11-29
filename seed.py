@@ -206,6 +206,36 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
             else None
         )
 
+        ver_cnt = 2 if days_since_don and days_since_don >= 150 else (1 if days_since_don else 0)
+        packs_cnt = (created_donors % 8) + 2 if days_since_don is not None else 1
+        natures = (
+            "Kind & Calm",
+            "Sarcastic but Helpful",
+            "Annoyed if Called Late, Still Helps",
+            "Rude on Phone, Punctual at Hospital",
+            "Cheerful & Supportive",
+            "Direct & No-Nonsense",
+            "Quiet & Dependable",
+            "Impatient with Traffic, Generous",
+        )
+        bios = (
+            "Local IT engineer working near the metro corridor; keeps ID ready for trauma calls.",
+            "Postgraduate researcher who donates whole blood regularly at verified blood banks.",
+            "Small business owner nearby; prefers clear hospital ward instructions before leaving.",
+            "Fitness trainer with steady hemoglobin levels and quick two-wheeler commute.",
+            "Bank officer available during daytime and evening surgical emergencies.",
+            "Design consultant who volunteers for rare blood-group emergency requests.",
+        )
+        reviews = (
+            "Reached our hospital blood bank in 14 minutes and stayed calm throughout screening.",
+            "Made a couple of sarcastic jokes in the waiting area, but showed up fast and saved the day.",
+            "Sounded slightly annoyed at first call, yet arrived right on time and donated 1 pack.",
+            "Blunt and brief on the phone, but was the first donor to reach the ICU counter.",
+            "Very kind to our family and followed every hospital instruction patiently.",
+            "Reliable volunteer—kept us updated on traffic while riding to the hospital.",
+        )
+        ratings = (4.9, 4.6, 3.9, 4.1, 5.0, 4.5, 4.8, 4.3)
+        idx_mod = created_donors
         db.add(
             DonorProfile(
                 user_id=donor_user.id,
@@ -221,7 +251,12 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
                 city="Bengaluru",
                 contact_consent=True,
                 verified_donor=(days_since_don is not None),
-                verified_donations_count=(2 if days_since_don and days_since_don >= 150 else (1 if days_since_don else 0)),
+                verified_donations_count=ver_cnt,
+                packs_donated=packs_cnt,
+                availability_rating=ratings[idx_mod % len(ratings)],
+                donor_nature=natures[idx_mod % len(natures)],
+                bio=bios[idx_mod % len(bios)],
+                donor_review=reviews[idx_mod % len(reviews)],
             )
         )
         created_donors += 1

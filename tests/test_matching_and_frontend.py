@@ -50,7 +50,11 @@ def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
         index_res = client.get("/")
         assert index_res.status_code == 200
         assert "text/html" in index_res.headers["content-type"]
-        assert "Redobin" in index_res.text
+        assert "Redoin" in index_res.text
+        assert "Redobin" not in index_res.text
+        assert "theme-status-label" not in index_res.text
+        assert "EMERGENCY USE ONLY" in index_res.text
+        assert "qualified doctor" in index_res.text
         assert "blood-theme-switch" in index_res.text
         assert "blood-wave-sweep" in index_res.text
         assert "auth-blood-sack-loader" in index_res.text
@@ -63,7 +67,7 @@ def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
         css_res = client.get("/static/styles.css")
         assert css_res.status_code == 200
         assert "--primary: #C62828" in css_res.text
-        assert "--bg: #d02f3c" in css_res.text
+        assert "--bg: #FFE4E9" in css_res.text
         assert "--bg: #260509" in css_res.text
         assert "blood-sack-loader" in css_res.text
         assert "dragging-knob" in css_res.text
@@ -75,6 +79,7 @@ def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
         assert "wavePhysicsEngine" in js_res.text
         assert "toggleBloodWaveTheme" in js_res.text
         assert "runWithBloodSackLoader" in js_res.text
+        assert "scrollToPageTop" in js_res.text
         assert "LAPTOP_CACHE_KEY" in js_res.text
         assert "setPointerCapture" in js_res.text
         assert "loadDonorDashboard" in js_res.text
@@ -577,8 +582,29 @@ def test_platform_signup_10_field_request_tracking_find_donors_whatsapp_and_badg
         assert "phone" not in card
         assert card["approx_latitude"] != 12.9750
         assert card["can_contact_whatsapp"] is True
+        assert card["packs_donated"] >= 1
+        assert card["liters_provided"] == round(card["packs_donated"] * 0.45, 2)
+        assert 1.0 <= card["availability_rating"] <= 5.0
+        assert len(card["donor_nature"]) > 0
+        assert len(card["description"]) > 0
+        assert len(card["donor_review"]) > 0
+        assert card["estimated_minutes"] >= 3
+        assert card["traffic_status"] in ("Heavy Area Traffic", "Moderate Traffic", "Clear Roads")
 
-        # 7. WhatsApp click-to-chat link generation & tracking stage update
+        # Update donor review, nature & availability rating
+        rev_res = client.post(
+            f"/api/platform/donors/{donor_id}/review",
+            headers=req_hdr,
+            json={
+                "availability_rating": 4.9,
+                "donor_nature": "Sarcastic but Helpful",
+                "donor_review": "Made a sarcastic joke in traffic, arrived in 12 mins and donated!",
+            },
+        )
+        assert rev_res.status_code == 200
+        assert rev_res.json()["donor_nature"] == "Sarcastic but Helpful"
+
+        # 7. WhatsApp test routing to +91 8971371152 with Accept / Reject responder link
         wa_res = client.post(
             "/api/platform/contact-whatsapp",
             headers=req_hdr,
@@ -590,10 +616,15 @@ def test_platform_signup_10_field_request_tracking_find_donors_whatsapp_and_badg
                 "patient_age": 34,
                 "hospital_name": "Sunrise Trauma Care Hospital",
                 "hospital_location": "MG Road, Bengaluru",
+                "origin_url": "http://localhost:8000",
             },
         )
         assert wa_res.status_code == 200
-        assert wa_res.json()["whatsapp_url"].startswith("https://wa.me/919870099887?text=")
+        wa_body = wa_res.json()
+        assert wa_body["whatsapp_url"].startswith("https://wa.me/918971371152?text=")
+        assert f"/?respond={req_id}&donor={donor_id}" in wa_body["respond_url"]
+        assert "ACCEPT NEED" in wa_body["prefilled_message"]
+        assert "REJECT NEED" in wa_body["prefilled_message"]
 
         # 8. Donor accepts emergency request -> Requester marks Request Fulfilled -> Verified Badge earned
         resp_res = client.post(

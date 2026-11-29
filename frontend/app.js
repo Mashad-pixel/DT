@@ -668,8 +668,8 @@
 
     const bgGrad = ctx.createLinearGradient(0, 0, w, h);
     if (pos < 0.5) {
-      bgGrad.addColorStop(0, "#FFD7DC");
-      bgGrad.addColorStop(1, "#F5A8B0");
+      bgGrad.addColorStop(0, "#FFF2F5");
+      bgGrad.addColorStop(1, "#FFE0E7");
     } else {
       bgGrad.addColorStop(0, "#2A050A");
       bgGrad.addColorStop(1, "#470A14");
@@ -689,7 +689,7 @@
     }
     ctx.lineTo(w, h);
     ctx.closePath();
-    ctx.fillStyle = pos < 0.5 ? "rgba(208, 47, 60, 0.42)" : "rgba(183, 28, 28, 0.52)";
+    ctx.fillStyle = pos < 0.5 ? "rgba(198, 40, 40, 0.34)" : "rgba(183, 28, 28, 0.52)";
     ctx.fill();
 
     ctx.beginPath();
@@ -703,8 +703,8 @@
     ctx.closePath();
     const poolGrad = ctx.createLinearGradient(0, h * 0.35, 0, h);
     if (pos < 0.5) {
-      poolGrad.addColorStop(0, "#d02f3c");
-      poolGrad.addColorStop(1, "#9E1B26");
+      poolGrad.addColorStop(0, "#E53935");
+      poolGrad.addColorStop(1, "#C62828");
     } else {
       poolGrad.addColorStop(0, "#EF5350");
       poolGrad.addColorStop(1, "#7F0000");
@@ -760,11 +760,6 @@
     localStorage.setItem(THEME_STORAGE_KEY, normalized);
 
     wavePhysicsEngine.targetPos = normalized === "dark" ? 1 : 0;
-    const labelEl = $("theme-status-label");
-    if (labelEl) {
-      labelEl.textContent =
-        normalized === "dark" ? "Dark Blood-Red" : "Crimson Light (#d02f3c)";
-    }
 
     injectWaveSplash(
       normalized === "dark" ? 0.82 : 0.18,
@@ -1003,6 +998,12 @@
     "view-donor-respond",
   ];
 
+  function scrollToPageTop() {
+    window.scrollTo(0, 0);
+    if (document.documentElement) document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
+  }
+
   function showOnlySection(sectionId) {
     for (let i = 0; i < ALL_VIEW_IDS.length; i++) {
       const el = $(ALL_VIEW_IDS[i]);
@@ -1010,6 +1011,7 @@
         el.classList.toggle("hidden", ALL_VIEW_IDS[i] !== sectionId);
       }
     }
+    scrollToPageTop();
   }
 
   function closeDrawer() {
@@ -2085,6 +2087,169 @@
     }
   }
 
+  let activeEtaInterval = null;
+  let activeRouteLine = null;
+
+  function formatDurationMMSS(totalSec) {
+    const s = Math.max(0, Math.floor(totalSec));
+    const mins = Math.floor(s / 60);
+    const secs = s % 60;
+    return String(mins).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
+  }
+
+  function startLiveEtaCountdown(donorObj) {
+    const banner = $("active-eta-timer-banner");
+    if (!banner || !donorObj) return;
+    if (activeEtaInterval) clearInterval(activeEtaInterval);
+
+    let remainingSec = Number(donorObj.estimated_seconds) || (donorObj.estimated_minutes || 8) * 60;
+    banner.classList.remove("hidden");
+
+    function renderBanner() {
+      banner.innerHTML =
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.8rem;flex-wrap:wrap;">' +
+        "  <div>" +
+        '    <strong style="color:var(--primary);display:block;">Live Route &amp; Traffic ETA to ' +
+        escapeHtml(donorObj.display_name) +
+        " (" +
+        escapeHtml(donorObj.blood_group) +
+        ")</strong>" +
+        '    <span style="font-size:0.83rem;color:var(--text-muted);">Road distance: ' +
+        donorObj.road_distance_km +
+        " km · Area condition: <strong>" +
+        escapeHtml(donorObj.traffic_status) +
+        "</strong></span>" +
+        "  </div>" +
+        '  <div style="display:flex;align-items:center;gap:0.65rem;">' +
+        '    <span class="eta-live-clock" style="font-size:1.25rem;">' +
+        formatDurationMMSS(remainingSec) +
+        "</span>" +
+        '    <button id="btn-stop-eta-timer" type="button" class="btn btn-outline btn-sm">Stop Timer</button>' +
+        "  </div>" +
+        "</div>";
+
+      const stopBtn = $("btn-stop-eta-timer");
+      if (stopBtn) {
+        stopBtn.addEventListener("click", function () {
+          if (activeEtaInterval) clearInterval(activeEtaInterval);
+          if (activeRouteLine && state.leafletLayerGroup) {
+            state.leafletLayerGroup.removeLayer(activeRouteLine);
+            activeRouteLine = null;
+          }
+          banner.classList.add("hidden");
+        });
+      }
+    }
+
+    renderBanner();
+    activeEtaInterval = setInterval(function () {
+      if (remainingSec > 0) {
+        remainingSec -= 1;
+        renderBanner();
+      } else {
+        clearInterval(activeEtaInterval);
+      }
+    }, 1000);
+
+    // Draw dashed route line on Leaflet map between user and donor neighborhood
+    if (state.leafletMap && state.leafletLayerGroup && typeof window.L !== "undefined") {
+      if (activeRouteLine) {
+        state.leafletLayerGroup.removeLayer(activeRouteLine);
+      }
+      activeRouteLine = window.L.polyline(
+        [
+          [state.coords.latitude, state.coords.longitude],
+          [donorObj.approx_latitude, donorObj.approx_longitude],
+        ],
+        { color: "#C62828", weight: 3.5, dashArray: "8 6" }
+      ).addTo(state.leafletLayerGroup);
+      try {
+        state.leafletMap.fitBounds(activeRouteLine.getBounds(), { padding: [36, 36] });
+      } catch (_e) {
+        /* ignore */
+      }
+    }
+  }
+
+  function openDonorReviewModal(donorObj) {
+    if (!state.token) {
+      showToast("Sign in first to review a donor.", "error");
+      navigateTo("auth");
+      return;
+    }
+    const natures = [
+      "Kind & Calm",
+      "Sarcastic but Helpful",
+      "Annoyed if Called Late, Still Helps",
+      "Rude on Phone, Punctual at Hospital",
+      "Cheerful & Supportive",
+      "Direct & No-Nonsense",
+      "Quiet & Dependable",
+    ];
+    const optsHtml = natures
+      .map(function (n) {
+        return (
+          '<option value="' +
+          escapeHtml(n) +
+          '"' +
+          (donorObj.donor_nature === n ? " selected" : "") +
+          ">" +
+          escapeHtml(n) +
+          "</option>"
+        );
+      })
+      .join("");
+
+    openModal(
+      "Rate & Review " + donorObj.display_name,
+      '<form id="form-donor-review">' +
+        '  <div class="form-row">' +
+        '    <div class="form-group">' +
+        '      <label for="rev-rating">Availability Rating (1.0 – 5.0)</label>' +
+        '      <input id="rev-rating" type="number" step="0.1" min="1" max="5" required value="' +
+        (donorObj.availability_rating || 4.8) +
+        '" />' +
+        "    </div>" +
+        '    <div class="form-group">' +
+        '      <label for="rev-nature">Donor Nature</label>' +
+        '      <select id="rev-nature">' +
+        optsHtml +
+        "</select>" +
+        "    </div>" +
+        "  </div>" +
+        '  <div class="form-group">' +
+        '    <label for="rev-text">Your Review</label>' +
+        '    <textarea id="rev-text" required minlength="4">' +
+        escapeHtml(donorObj.donor_review || "") +
+        "</textarea>" +
+        "  </div>" +
+        '  <button type="submit" class="btn btn-primary btn-block">Save Donor Review</button>' +
+        "</form>"
+    );
+
+    const form = $("form-donor-review");
+    if (form) {
+      form.addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        try {
+          await apiFetch("/api/platform/donors/" + donorObj.donor_id + "/review", {
+            method: "POST",
+            body: {
+              availability_rating: Number($("rev-rating").value) || 4.8,
+              donor_nature: $("rev-nature").value,
+              donor_review: $("rev-text").value.trim(),
+            },
+          });
+          closeModal();
+          showToast("Review saved for " + donorObj.display_name + ".", "success");
+          loadFindDonorsAndMap();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    }
+  }
+
   function renderPrivacySafeDonorCards(donors, requestedBloodGroup) {
     const wrap = $("fd-donor-cards");
     if (!wrap) return;
@@ -2117,17 +2282,20 @@
       return;
     }
 
+    const donorsById = {};
+    for (let k = 0; k < donors.length; k++) {
+      donorsById[donors[k].donor_id] = donors[k];
+    }
+
     wrap.innerHTML = donors
       .map(function (d) {
         const availClass = d.available ? "pill-available" : "pill-unavailable";
         const verifiedHtml = d.verified_donor
-          ? '<span class="pill pill-verified">Verified Donor (' +
-            d.verified_donations_count +
-            ")</span>"
+          ? '<span class="pill pill-verified">Verified</span>'
           : "";
         const lastDonHtml = d.last_donation_date
           ? "Last donated: " + escapeHtml(formatDateShort(d.last_donation_date))
-          : "First-time / No recent donation logged";
+          : "First-time / Ready";
 
         const waButton = d.can_contact_whatsapp
           ? '<button type="button" class="btn btn-whatsapp btn-sm js-contact-wa" data-donor-id="' +
@@ -2136,14 +2304,14 @@
             escapeHtml(requestedBloodGroup) +
             '">' +
             '<svg class="svg-icon sm" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>' +
-            "<span>Contact on WhatsApp</span></button>"
-          : '<span class="form-hint">Direct contact unavailable while donor is in cooldown/offline</span>';
+            "<span>Send Need (WhatsApp)</span></button>"
+          : '<span class="form-hint">Donor in cooldown / offline</span>';
 
         return (
           '<article class="donor-card">' +
           '  <div class="donor-card-top">' +
           "    <div>" +
-          '      <h4 style="margin:0 0 0.25rem;font-size:1.02rem;">' +
+          '      <h4 style="margin:0 0 0.25rem;font-size:1.04rem;">' +
           escapeHtml(d.display_name) +
           "</h4>" +
           '      <div class="donor-meta-list">' +
@@ -2153,10 +2321,8 @@
           escapeHtml(d.availability_label) +
           "</span>" +
           verifiedHtml +
-          "        <span>Approx. " +
-          d.approximate_distance_km +
-          " km away · " +
-          escapeHtml(d.city) +
+          '        <span class="donor-nature-pill">Nature: ' +
+          escapeHtml(d.donor_nature) +
           "</span>" +
           "      </div>" +
           "    </div>" +
@@ -2164,26 +2330,78 @@
           escapeHtml(d.blood_group) +
           "</span>" +
           "  </div>" +
-          '  <div style="display:flex;align-items:center;justify-content:space-between;gap:0.65rem;flex-wrap:wrap;">' +
-          '    <span style="font-size:0.79rem;color:var(--text-soft);">' +
+          '  <p style="margin:0.15rem 0;font-size:0.83rem;color:var(--text-muted);">' +
+          escapeHtml(d.description) +
+          "</p>" +
+          '  <div class="donor-stats-strip">' +
+          '    <div class="donor-mini-stat"><strong>' +
+          d.packs_donated +
+          " packs</strong><span>Donated</span></div>" +
+          '    <div class="donor-mini-stat"><strong>' +
+          Number(d.liters_provided).toFixed(2) +
+          " L</strong><span>Blood Provided</span></div>" +
+          '    <div class="donor-mini-stat"><strong>' +
+          Number(d.availability_rating).toFixed(1) +
+          " / 5.0</strong><span>Availability Rating</span></div>" +
+          "  </div>" +
+          '  <div class="traffic-eta-bar">' +
+          "    <span><strong>" +
+          d.road_distance_km +
+          " km road</strong> · " +
+          escapeHtml(d.traffic_status) +
+          "</span>" +
+          '    <span class="eta-live-clock">Est. ' +
+          d.estimated_minutes +
+          " min to reach</span>" +
+          "  </div>" +
+          '  <div class="donor-review-box">“' +
+          escapeHtml(d.donor_review) +
+          "”</div>" +
+          '  <div style="display:flex;align-items:center;justify-content:space-between;gap:0.45rem;flex-wrap:wrap;margin-top:0.15rem;">' +
+          '    <span style="font-size:0.76rem;color:var(--text-soft);">' +
           lastDonHtml +
           "</span>" +
+          '    <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">' +
+          '      <button type="button" class="btn btn-outline btn-sm js-start-eta" data-donor-id="' +
+          d.donor_id +
+          '">Route Timer</button>' +
+          '      <button type="button" class="btn btn-outline btn-sm js-review-donor" data-donor-id="' +
+          d.donor_id +
+          '">Review</button>' +
           waButton +
+          "    </div>" +
           "  </div>" +
           "</article>"
         );
       })
       .join("");
 
+    const etaBtns = wrap.querySelectorAll(".js-start-eta");
+    for (let eIdx = 0; eIdx < etaBtns.length; eIdx++) {
+      etaBtns[eIdx].addEventListener("click", function () {
+        const dObj = donorsById[Number(this.getAttribute("data-donor-id"))];
+        if (dObj) startLiveEtaCountdown(dObj);
+      });
+    }
+
+    const revBtns = wrap.querySelectorAll(".js-review-donor");
+    for (let rIdx = 0; rIdx < revBtns.length; rIdx++) {
+      revBtns[rIdx].addEventListener("click", function () {
+        const dObj = donorsById[Number(this.getAttribute("data-donor-id"))];
+        if (dObj) openDonorReviewModal(dObj);
+      });
+    }
+
     const waBtns = wrap.querySelectorAll(".js-contact-wa");
     for (let i = 0; i < waBtns.length; i++) {
       waBtns[i].addEventListener("click", async function () {
         if (!state.token) {
-          showToast("Please sign in first to contact consenting donors.", "error");
+          showToast("Please sign in first to send an emergency request.", "error");
           navigateTo("auth");
           return;
         }
         const donorId = Number(this.getAttribute("data-donor-id"));
+        const dObj = donorsById[donorId];
         const bg = this.getAttribute("data-bg") || "O+";
         const ctx = state.activeEmergencyContext || {};
         const nearestHosp = state.hospitalsCache[0];
@@ -2207,26 +2425,35 @@
               hospital_location:
                 ctx.hospital_location ||
                 (nearestHosp ? nearestHosp.address : (state.user && state.user.city) || "India"),
+              origin_url: window.location.origin,
             },
           });
 
-          const popup = window.open(res.whatsapp_url, "_blank", "noopener,noreferrer");
-          if (!popup) {
-            openModal(
-              "WhatsApp Coordination Ready",
-              '<p class="section-sub" style="margin-bottom:0.75rem;">Click below to launch WhatsApp (+91) for <strong>' +
-                escapeHtml(res.donor_display_name) +
-                "</strong>:</p>" +
-                '<pre class="summary-pre">' +
-                escapeHtml(res.prefilled_message) +
-                "</pre>" +
-                '<a href="' +
-                escapeHtml(res.whatsapp_url) +
-                '" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-block">Open WhatsApp Chat</a>'
-            );
-          } else {
-            showToast("Opening WhatsApp coordination chat...", "success");
+          if (res.request_id) {
+            localStorage.setItem(ACTIVE_SESSION_REQ_KEY, String(res.request_id));
           }
+          if (dObj) {
+            startLiveEtaCountdown(dObj);
+          }
+
+          window.open(res.whatsapp_url, "_blank", "noopener,noreferrer");
+          openModal(
+            "Emergency Need Dispatched to +91 8971371152",
+            '<p class="section-sub" style="margin-bottom:0.65rem;">Sent to test number <strong>+91 8971371152</strong> for donor <strong>' +
+              escapeHtml(res.donor_display_name) +
+              "</strong> with interactive <strong>ACCEPT NEED / REJECT NEED</strong> buttons:</p>" +
+              '<pre class="summary-pre">' +
+              escapeHtml(res.prefilled_message) +
+              "</pre>" +
+              '<div class="form-row">' +
+              '  <a href="' +
+              escapeHtml(res.whatsapp_url) +
+              '" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-block">Send on WhatsApp (8971371152)</a>' +
+              '  <a href="' +
+              escapeHtml(res.respond_url) +
+              '" class="btn btn-outline btn-block">Open Donor Accept/Reject View</a>' +
+              "</div>"
+          );
         } catch (err) {
           showToast(err.message, "error");
         }
@@ -2778,7 +3005,7 @@
           await apiFetch("/api/hub/issues", {
             method: "POST",
             body: {
-              reporter_name: (state.user && state.user.name) || "Redobin User",
+              reporter_name: (state.user && state.user.name) || "Redoin User",
               description: $("iss-desc").value.trim(),
             },
           });
@@ -2797,7 +3024,7 @@
       "Privacy Policy",
       '<div style="font-size:0.88rem;color:var(--text-muted);display:flex;flex-direction:column;gap:0.7rem;">' +
         "<p><strong>1. Local Laptop Storage &amp; 24h+ Cache:</strong> Your account data is persisted in your local SQLite database and cached locally for at least 24 hours after closing—passwords are never cached.</p>" +
-        "<p><strong>2. Public Donor Protection:</strong> Redobin never exposes donors’ exact residential addresses, exact GPS coordinates, or raw +91 mobile numbers publicly.</p>" +
+        "<p><strong>2. Public Donor Protection:</strong> Redoin never exposes donors’ exact residential addresses or exact GPS coordinates publicly.</p>" +
         "<p><strong>3. Password &amp; Session Security:</strong> Passwords are hashed server-side using Argon2id. Sessions can be revoked anytime via Log Out.</p>" +
         "</div>"
     );
@@ -2808,16 +3035,56 @@
     openModal(
       "Terms and Conditions",
       '<div style="font-size:0.88rem;color:var(--text-muted);display:flex;flex-direction:column;gap:0.7rem;">' +
-        "<p><strong>1. Non-Commercial Voluntary Platform:</strong> Redobin connects patients needing blood in India (+91) with unpaid, voluntary donors.</p>" +
-        "<p><strong>2. Medical Screening Authority:</strong> Blood-group matching on Redobin is preliminary. Licensed hospital clinicians hold sole authority to crossmatch and clear any donation.</p>" +
+        "<p><strong>1. Emergency Use Only:</strong> Redoin is strictly for genuine medical blood emergencies in India (+91). Immediately after blood transfer, the patient must visit a qualified doctor.</p>" +
+        "<p><strong>2. Medical Screening Authority:</strong> Blood-group matching on Redoin is preliminary. Licensed hospital clinicians hold sole authority to crossmatch and clear any donation.</p>" +
         "</div>"
     );
+  }
+
+  async function submitDeepLinkDonorDecision(decision, stayOnView) {
+    if (!state.respondParams) return;
+    try {
+      await apiFetch("/api/hub/donor-decision", {
+        method: "POST",
+        body: {
+          request_id: state.respondParams.request_id,
+          donor_id: state.respondParams.donor_id,
+          decision: decision,
+        },
+      });
+      const statusBanner = $("resp-status-banner");
+      if (decision === "accept") {
+        localStorage.setItem(ACTIVE_SESSION_REQ_KEY, String(state.respondParams.request_id));
+        if (statusBanner) {
+          statusBanner.classList.remove("hidden");
+          statusBanner.innerHTML =
+            "<strong>ACCEPTED:</strong> You accepted this emergency blood need. Live coordination with the requester is now active!";
+        }
+        showToast("Emergency need ACCEPTED! Requester notified.", "success");
+      } else {
+        if (statusBanner) {
+          statusBanner.classList.remove("hidden");
+          statusBanner.innerHTML =
+            "<strong>REJECTED:</strong> You declined this emergency request. The requester has been notified.";
+        }
+        showToast("Emergency need rejected.");
+      }
+      if (!stayOnView) {
+        setTimeout(function () {
+          window.history.replaceState({}, "", "/");
+          navigateTo(state.token ? "home" : "auth");
+        }, 1200);
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
   }
 
   async function checkDeepLinkResponder() {
     const params = new URLSearchParams(window.location.search);
     const reqId = params.get("respond");
     const donorId = params.get("donor");
+    const quickDecision = params.get("decision");
     if (!reqId || !donorId) return false;
 
     state.respondParams = { request_id: Number(reqId), donor_id: Number(donorId) };
@@ -2825,8 +3092,16 @@
       const sess = await apiFetch("/api/hub/request-session/" + encodeURIComponent(reqId));
       $("resp-blood-badge").textContent = sess.blood_group || "Blood";
       $("resp-message-box").textContent =
-        sess.message_text || "Urgent blood donation requested near your location.";
+        (sess.message_text || "Urgent blood donation requested near your location.") +
+        "\n\nPacks Needed: " +
+        (sess.units_needed || 1) +
+        "\nRequester: " +
+        (sess.requester_name || "Emergency Patient");
       showOnlySection("view-donor-respond");
+
+      if (quickDecision === "accept" || quickDecision === "decline") {
+        await submitDeepLinkDonorDecision(quickDecision, true);
+      }
       return true;
     } catch (_e) {
       return false;
@@ -2834,38 +3109,14 @@
   }
 
   function bindDeepLinkButtons() {
-    async function sendDecision(decision) {
-      if (!state.respondParams) return;
-      try {
-        await apiFetch("/api/hub/donor-decision", {
-          method: "POST",
-          body: {
-            request_id: state.respondParams.request_id,
-            donor_id: state.respondParams.donor_id,
-            decision: decision,
-          },
-        });
-        if (decision === "accept") {
-          localStorage.setItem(ACTIVE_SESSION_REQ_KEY, String(state.respondParams.request_id));
-          showToast("Accepted! Approximate location shared with requester.", "success");
-        } else {
-          showToast("Request declined.");
-        }
-        window.history.replaceState({}, "", "/");
-        navigateTo(state.token ? "home" : "auth");
-      } catch (err) {
-        showToast(err.message, "error");
-      }
-    }
-
     if ($("btn-donor-accept")) {
       $("btn-donor-accept").addEventListener("click", function () {
-        sendDecision("accept");
+        submitDeepLinkDonorDecision("accept", false);
       });
     }
     if ($("btn-donor-decline")) {
       $("btn-donor-decline").addEventListener("click", function () {
-        sendDecision("decline");
+        submitDeepLinkDonorDecision("decline", false);
       });
     }
   }

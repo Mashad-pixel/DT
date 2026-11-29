@@ -272,6 +272,21 @@ class DonorProfile(Base):
         default=0,
         server_default=text("0"),
     )
+    bio: Mapped[Optional[str]] = mapped_column(String(400), nullable=True)
+    packs_donated: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    availability_rating: Mapped[float] = mapped_column(
+        Float,
+        nullable=False,
+        default=4.7,
+        server_default=text("4.7"),
+    )
+    donor_nature: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    donor_review: Mapped[Optional[str]] = mapped_column(String(400), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

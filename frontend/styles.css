@@ -10,30 +10,30 @@ html[data-theme="light"] {
   --primary: #C62828;
   --primary-hover: #A91E1E;
   --primary-deep: #8E1616;
-  --secondary: #FFF7F8;
-  --bg: #d02f3c;
-  --bg-pink-tint: #d02f3c;
-  --on-bg-text: #FFFFFF;
-  --on-bg-sub: rgba(255, 242, 244, 0.9);
-  --surface: #FFF7F8;
-  --surface-2: #FCECEF;
-  --accent: #FADADD;
-  --accent-border: #F2B1B8;
+  --secondary: #FFFFFF;
+  --bg: #FFE4E9;
+  --bg-pink-tint: #FFE4E9;
+  --on-bg-text: #221618;
+  --on-bg-sub: #5A3E42;
+  --surface: #FFFFFF;
+  --surface-2: #FFF2F5;
+  --accent: #FADCE2;
+  --accent-border: #F2B5C0;
   --text: #221618;
   --text-muted: #5A3E42;
   --text-soft: #7E5C61;
-  --border: #F0CFD4;
-  --border-strong: #E3B5BC;
+  --border: #F2D2D9;
+  --border-strong: #E4B6C0;
   --success: #2E7D32;
   --success-hover: #246528;
   --success-soft: #E8F5E9;
   --success-border: #A5D6A7;
   --amber: #B86B00;
   --amber-soft: #FFF5E0;
-  --shadow-xs: 0 2px 6px rgba(78, 8, 15, 0.12);
-  --shadow-sm: 0 8px 22px rgba(78, 8, 15, 0.18);
-  --shadow-md: 0 14px 32px rgba(78, 8, 15, 0.24);
-  --shadow-lg: 0 22px 46px rgba(58, 4, 10, 0.32);
+  --shadow-xs: 0 2px 6px rgba(138, 28, 46, 0.07);
+  --shadow-sm: 0 6px 18px rgba(138, 28, 46, 0.1);
+  --shadow-md: 0 12px 28px rgba(138, 28, 46, 0.14);
+  --shadow-lg: 0 20px 42px rgba(138, 28, 46, 0.2);
   --radius-xl: 18px;
   --radius-lg: 14px;
   --radius-md: 10px;
@@ -241,7 +241,7 @@ html[data-theme="dark"] .blood-theme-switch {
 }
 
 .blood-wave-sweep.sweep-wave-left .blood-wave-curtain-body {
-  background: linear-gradient(270deg, rgba(208, 47, 60, 0.95), rgba(255, 240, 242, 0.92));
+  background: linear-gradient(270deg, rgba(255, 228, 233, 0.96), rgba(250, 220, 226, 0.92));
 }
 
 .blood-wave-sweep.sweep-wave-left .blood-wave-curtain-edge {
@@ -451,13 +451,13 @@ html[data-theme="dark"] .blood-theme-switch {
   top: 0;
   left: 0;
   bottom: 0;
-  width: min(315px, 86vw);
+  width: min(244px, 74vw);
   z-index: 1500;
   background: var(--surface);
   border-right: 1px solid var(--border);
   box-shadow: var(--shadow-md);
   transform: translateX(-104%);
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   display: flex;
   flex-direction: column;
   overflow-y: auto;
@@ -468,7 +468,7 @@ html[data-theme="dark"] .blood-theme-switch {
 }
 
 .drawer-head {
-  padding: 1rem 1.1rem;
+  padding: 0.72rem 0.85rem;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -476,20 +476,20 @@ html[data-theme="dark"] .blood-theme-switch {
 }
 
 .drawer-body {
-  padding: 0.85rem;
+  padding: 0.65rem;
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.22rem;
   flex: 1;
 }
 
 .drawer-section-label {
-  font-size: 0.7rem;
+  font-size: 0.66rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.07em;
   color: var(--text-soft);
-  padding: 0.5rem 0.6rem 0.2rem;
+  padding: 0.42rem 0.5rem 0.16rem;
 }
 
 .drawer-item {
@@ -498,14 +498,14 @@ html[data-theme="dark"] .blood-theme-switch {
   border: 1px solid transparent;
   background: transparent;
   color: var(--text);
-  padding: 0.68rem 0.8rem;
-  border-radius: var(--radius-md);
-  font-size: 0.9rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.83rem;
   font-weight: 600;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.6rem;
+  gap: 0.5rem;
   cursor: pointer;
   font-family: inherit;
 }
@@ -526,19 +526,19 @@ html[data-theme="dark"] .blood-theme-switch {
 .drawer-item-left {
   display: inline-flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.52rem;
 }
 
 .drawer-theme-box {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-md);
+  padding: 0.52rem 0.68rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.65rem;
-  margin-bottom: 0.35rem;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
 }
 
 /* ==================== LAYOUT CONTAINERS, BUTTONS & CARDS ==================== */
@@ -1535,4 +1535,91 @@ textarea:focus {
   border-radius: 999px;
   transition: width 0.12s linear;
 }
+
+/* ==================== DONOR TRAITS, REVIEWS, TRAFFIC ETA TIMER & EMERGENCY WARNING ==================== */
+.donor-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.45rem;
+  margin: 0.35rem 0;
+}
+
+.donor-mini-stat {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.42rem 0.55rem;
+  text-align: center;
+}
+
+.donor-mini-stat strong {
+  display: block;
+  font-family: "Poppins", sans-serif;
+  font-size: 0.92rem;
+  color: var(--primary);
+}
+
+.donor-mini-stat span {
+  font-size: 0.7rem;
+  color: var(--text-soft);
+}
+
+.donor-nature-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+
+.donor-review-box {
+  background: var(--surface-2);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius-sm);
+  padding: 0.52rem 0.75rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.traffic-eta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.52rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  border: 1px solid var(--accent-border);
+  font-size: 0.8rem;
+}
+
+.eta-live-clock {
+  font-family: "Poppins", sans-serif;
+  font-weight: 800;
+  color: var(--primary);
+  font-size: 0.92rem;
+  letter-spacing: 0.03em;
+}
+
+.emergency-warning-banner {
+  background: linear-gradient(135deg, #FFF5F5 0%, #FFE4E9 100%);
+  border: 2px solid #C62828;
+  border-radius: var(--radius-xl);
+  padding: 1.25rem 1.4rem;
+  margin-bottom: 1.5rem;
+  color: #221618;
+}
+
+html[data-theme="dark"] .emergency-warning-banner {
+  background: linear-gradient(135deg, #3D0810 0%, #260509 100%);
+  border-color: #EF5350;
+  color: #FFF3F4;
+}
+
 
