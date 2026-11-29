@@ -1,23 +1,26 @@
-/* Blood Donor Match — Frontend Application Controller */
+/* Blood Donor Match — Unified Interactive Website Controller */
 (function () {
   "use strict";
 
   const TOKEN_KEY = "bdm_access_token";
 
   const state = {
+    activeTab: "search",
+    requests: [],
+    donors: [],
+    lastRegisteredDonorId: null,
     token: localStorage.getItem(TOKEN_KEY) || null,
-    user: null,
-    donorProfile: null,
-    hospitalProfile: null,
-    hospitalRequests: [],
-    selectedRequestId: null,
-    donorMap: null,
-    donorMarker: null,
-    hospitalMap: null,
-    hospitalLayerGroup: null,
+    authUser: null,
+    maps: {
+      search: null,
+      searchLayer: null,
+      ask: null,
+      askMarker: null,
+      qd: null,
+      qdMarker: null,
+    },
   };
 
-  /* -------------------- Utilities -------------------- */
   function $(id) {
     return document.getElementById(id);
   }
@@ -38,9 +41,7 @@
     el.className = `toast ${kind}`;
     el.textContent = message;
     container.appendChild(el);
-    setTimeout(() => {
-      el.remove();
-    }, 4200);
+    setTimeout(() => el.remove(), 4400);
   }
 
   function extractErrorMessage(payload, status) {
@@ -60,10 +61,10 @@
 
   async function api(path, options = {}) {
     const headers = Object.assign({ Accept: "application/json" }, options.headers || {});
-    if (options.body && !(options.body instanceof FormData)) {
+    if (options.body) {
       headers["Content-Type"] = "application/json";
     }
-    if (state.token) {
+    if (state.token && options.auth !== false) {
       headers["Authorization"] = `Bearer ${state.token}`;
     }
 
@@ -74,16 +75,10 @@
     });
 
     let data = null;
-    const contentType = res.headers.get("content-type") || "";
-    if (contentType.includes("application/json")) {
+    if ((res.headers.get("content-type") || "").includes("application/json")) {
       data = await res.json();
     }
-
     if (!res.ok) {
-      if (res.status === 401 && state.token && path !== "/auth/login") {
-        clearSession();
-        renderActiveView();
-      }
       const err = new Error(extractErrorMessage(data, res.status));
       err.status = res.status;
       throw err;
@@ -91,376 +86,297 @@
     return data;
   }
 
-  function saveToken(token) {
-    state.token = token;
-    localStorage.setItem(TOKEN_KEY, token);
-  }
-
-  function clearSession() {
-    state.token = null;
-    state.user = null;
-    state.donorProfile = null;
-    state.hospitalProfile = null;
-    state.hospitalRequests = [];
-    state.selectedRequestId = null;
-    localStorage.removeItem(TOKEN_KEY);
-  }
-
-  /* -------------------- Health Check -------------------- */
-  async function checkApiHealth() {
-    const pill = $("api-status-pill");
-    const label = $("api-status-text");
-    try {
-      const health = await api("/health");
-      pill.classList.remove("offline");
-      label.textContent = health.status === "ok" ? "API & SQLite Connected" : "Degraded";
-    } catch (_err) {
-      pill.classList.add("offline");
-      label.textContent = "API Offline";
-    }
-  }
-
-  /* -------------------- View Switching -------------------- */
-  function renderActiveView() {
-    const authView = $("view-auth");
-    const donorView = $("view-donor");
-    const hospitalView = $("view-hospital");
-    const adminView = $("view-admin");
-    const navUser = $("nav-user-area");
-
-    authView.classList.add("hidden");
-    donorView.classList.add("hidden");
-    hospitalView.classList.add("hidden");
-    adminView.classList.add("hidden");
-
-    if (!state.user) {
-      navUser.classList.add("hidden");
-      authView.classList.remove("hidden");
-      return;
-    }
-
-    navUser.classList.remove("hidden");
-    $("nav-user-name").textContent = state.user.name;
-    $("nav-user-role").textContent = state.user.role;
-
-    if (state.user.role === "donor") {
-      donorView.classList.remove("hidden");
-      setTimeout(() => initDonorMap(), 60);
-      loadDonorDashboard();
-    } else if (state.user.role === "hospital") {
-      hospitalView.classList.remove("hidden");
-      setTimeout(() => initHospitalMap(), 60);
-      loadHospitalDashboard();
-    } else {
-      adminView.classList.remove("hidden");
-    }
-  }
-
-  /* -------------------- Leaflet Maps -------------------- */
-  function initDonorMap() {
-    if (typeof window.L === "undefined") return;
-    const container = $("donor-map");
-    if (!container) return;
-
-    const lat = parseFloat($("donor-lat").value) || 12.9716;
-    const lon = parseFloat($("donor-lon").value) || 77.5946;
-
-    if (!state.donorMap) {
-      state.donorMap = window.L.map("donor-map").setView([lat, lon], 13);
-      window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: "&copy; OpenStreetMap",
-      }).addTo(state.donorMap);
-
-      state.donorMarker = window.L.marker([lat, lon]).addTo(state.donorMap);
-
-      state.donorMap.on("click", (e) => {
-        const clat = Number(e.latlng.lat.toFixed(6));
-        const clon = Number(e.latlng.lng.toFixed(6));
-        $("donor-lat").value = clat;
-        $("donor-lon").value = clon;
-        state.donorMarker.setLatLng([clat, clon]);
-      });
-    } else {
-      state.donorMap.invalidateSize();
-      state.donorMarker.setLatLng([lat, lon]);
-      state.donorMap.setView([lat, lon], 13);
-    }
-  }
-
-  function initHospitalMap() {
-    if (typeof window.L === "undefined") return;
-    const container = $("hospital-map");
-    if (!container) return;
-
-    const lat = parseFloat($("hospital-lat").value) || 12.9716;
-    const lon = parseFloat($("hospital-lon").value) || 77.5946;
-
-    if (!state.hospitalMap) {
-      state.hospitalMap = window.L.map("hospital-map").setView([lat, lon], 12);
-      window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: "&copy; OpenStreetMap",
-      }).addTo(state.hospitalMap);
-      state.hospitalLayerGroup = window.L.layerGroup().addTo(state.hospitalMap);
-
-      state.hospitalMap.on("click", (e) => {
-        $("hospital-lat").value = Number(e.latlng.lat.toFixed(6));
-        $("hospital-lon").value = Number(e.latlng.lng.toFixed(6));
-        toast("Coordinates updated from map click. Click 'Save Hospital Profile' to persist.", "info");
-      });
-    } else {
-      state.hospitalMap.invalidateSize();
-    }
-  }
-
-  function plotHospitalMatchesOnMap(reqSummary, matches) {
-    if (!state.hospitalMap || !state.hospitalLayerGroup || typeof window.L === "undefined") return;
-    state.hospitalLayerGroup.clearLayers();
-
-    const center = [reqSummary.latitude, reqSummary.longitude];
-
-    // Radius circle
-    window.L.circle(center, {
-      radius: reqSummary.effective_radius_km * 1000,
-      color: "#dc2626",
-      weight: 2,
-      fillColor: "#fecaca",
-      fillOpacity: 0.16,
-    }).addTo(state.hospitalLayerGroup);
-
-    // Hospital center marker
-    window.L.circleMarker(center, {
-      radius: 10,
-      color: "#991b1b",
-      fillColor: "#dc2626",
-      fillOpacity: 1,
-      weight: 3,
-    })
-      .bindPopup(
-        `<strong>${escapeHtml(reqSummary.hospital_name)}</strong><br/>Need: ${escapeHtml(reqSummary.blood_group)} (${reqSummary.units_fulfilled}/${reqSummary.units_needed} units)`
-      )
-      .addTo(state.hospitalLayerGroup);
-
-    // Donor markers
-    matches.forEach((m) => {
-      const color =
-        m.status === "accepted"
-          ? "#059669"
-          : m.status === "notified"
-          ? "#d97706"
-          : "#64748b";
-      const label =
-        m.status === "accepted" && m.donor_name
-          ? `<strong>${escapeHtml(m.donor_name)}</strong> (${escapeHtml(m.blood_group)})<br/>Phone: ${escapeHtml(m.donor_phone)}<br/>${m.distance_km} km · Exact location`
-          : `<strong>Donor #${m.donor_id}</strong> (${escapeHtml(m.blood_group)})<br/>Status: ${escapeHtml(m.status)}<br/>~${m.distance_km} km · Approximate locality`;
-
-      window.L.circleMarker([m.latitude, m.longitude], {
-        radius: 8,
-        color: "#ffffff",
-        weight: 2,
-        fillColor: color,
-        fillOpacity: 0.92,
-      })
-        .bindPopup(label)
-        .addTo(state.hospitalLayerGroup);
+  /* -------------------- Tab Switching -------------------- */
+  function switchTab(tabName) {
+    state.activeTab = tabName;
+    document.querySelectorAll(".nav-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-tab") === tabName);
+    });
+    ["search", "ask", "donate", "directory", "account"].forEach((name) => {
+      const panel = $(`panel-${name}`);
+      if (panel) panel.classList.toggle("hidden", name !== tabName);
     });
 
-    state.hospitalMap.setView(center, reqSummary.effective_radius_km > 12 ? 11 : 12);
+    setTimeout(() => {
+      if (tabName === "search") initSearchMap();
+      if (tabName === "ask") initPickerMap("ask");
+      if (tabName === "donate") initPickerMap("qd");
+    }, 60);
   }
 
-  /* -------------------- Donor Portal Logic -------------------- */
-  async function loadDonorDashboard() {
-    try {
-      const profile = await api("/donors/me");
-      state.donorProfile = profile;
-      populateDonorForm(profile);
-      await Promise.all([loadDonorEligibility(), loadDonorInbox()]);
-    } catch (err) {
-      if (err.status === 404) {
-        state.donorProfile = null;
-        $("btn-toggle-availability").classList.add("hidden");
-        $("donor-eligibility-box").className = "empty-state";
-        $("donor-eligibility-box").textContent =
-          "Welcome! Save your donor profile on the right so we can check your eligibility and match nearby urgent hospital requests.";
-        $("donor-inbox-list").innerHTML =
-          '<div class="empty-state">Save your donor profile first to receive matched urgent requests.</div>';
-      } else {
-        toast(err.message, "error");
-      }
-    }
-  }
+  /* -------------------- Leaflet Map Helpers -------------------- */
+  function initSearchMap() {
+    if (typeof window.L === "undefined") return;
+    const lat = parseFloat($("search-lat").value) || 12.9716;
+    const lon = parseFloat($("search-lon").value) || 77.5946;
 
-  function populateDonorForm(p) {
-    $("donor-blood-group").value = p.blood_group;
-    $("donor-sex").value = p.sex;
-    $("donor-dob").value = p.dob;
-    $("donor-weight").value = p.weight_kg;
-    $("donor-lat").value = p.latitude;
-    $("donor-lon").value = p.longitude;
-    $("donor-last-donation").value = p.last_donation_date || "";
-    $("donor-deferred-until").value = p.deferred_until || "";
-    $("donor-available").checked = Boolean(p.available);
+    if (!state.maps.search) {
+      state.maps.search = window.L.map("search-map").setView([lat, lon], 12);
+      window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap",
+      }).addTo(state.maps.search);
+      state.maps.searchLayer = window.L.layerGroup().addTo(state.maps.search);
 
-    const toggleBtn = $("btn-toggle-availability");
-    toggleBtn.classList.remove("hidden");
-    toggleBtn.textContent = p.available ? "Pause Availability" : "Resume Availability";
-
-    if (state.donorMap && state.donorMarker) {
-      state.donorMarker.setLatLng([p.latitude, p.longitude]);
-      state.donorMap.setView([p.latitude, p.longitude], 13);
-    }
-  }
-
-  async function loadDonorEligibility() {
-    const box = $("donor-eligibility-box");
-    const elig = await api("/donors/me/eligibility");
-    if (elig.eligible) {
-      box.className = "eligibility-banner eligible";
-      box.innerHTML = `
-        <div class="eligibility-title">✓ Eligible to Donate Today (${escapeHtml(elig.checked_on)})</div>
-        <div style="font-size:0.86rem;">
-          Alert status: <strong>${elig.available ? "Active — receiving urgent requests" : "Paused — availability disabled"}</strong>
-        </div>
-        <p class="disclaimer-text">${escapeHtml(elig.disclaimer)}</p>
-      `;
+      state.maps.search.on("click", (e) => {
+        $("search-lat").value = Number(e.latlng.lat.toFixed(6));
+        $("search-lon").value = Number(e.latlng.lng.toFixed(6));
+        runNearestDonorSearch();
+      });
     } else {
-      const reasonsHtml = elig.reasons.map((r) => `<li>${escapeHtml(r)}</li>`).join("");
-      box.className = "eligibility-banner ineligible";
-      box.innerHTML = `
-        <div class="eligibility-title">⏳ Temporarily Ineligible (${escapeHtml(elig.checked_on)})</div>
-        <ul class="reason-list">${reasonsHtml}</ul>
-        ${elig.next_eligible_date ? `<div style="font-size:0.84rem;font-weight:600;">Next eligible date: ${escapeHtml(elig.next_eligible_date)}</div>` : ""}
-        <p class="disclaimer-text">${escapeHtml(elig.disclaimer)}</p>
-      `;
+      state.maps.search.invalidateSize();
     }
   }
 
-  async function loadDonorInbox() {
-    const container = $("donor-inbox-list");
-    const items = await api("/donors/me/inbox");
-    if (!items.length) {
-      container.innerHTML =
-        '<div class="empty-state">No open blood requests currently matched to your profile. Keep your availability enabled!</div>';
-      return;
+  function initPickerMap(prefix) {
+    if (typeof window.L === "undefined") return;
+    const lat = parseFloat($(`${prefix}-lat`).value) || 12.9716;
+    const lon = parseFloat($(`${prefix}-lon`).value) || 77.5946;
+    const markerKey = `${prefix}Marker`;
+
+    if (!state.maps[prefix]) {
+      state.maps[prefix] = window.L.map(`${prefix}-map`).setView([lat, lon], 13);
+      window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap",
+      }).addTo(state.maps[prefix]);
+      state.maps[markerKey] = window.L.marker([lat, lon]).addTo(state.maps[prefix]);
+
+      state.maps[prefix].on("click", (e) => {
+        const clat = Number(e.latlng.lat.toFixed(6));
+        const clon = Number(e.latlng.lng.toFixed(6));
+        $(`${prefix}-lat`).value = clat;
+        $(`${prefix}-lon`).value = clon;
+        state.maps[markerKey].setLatLng([clat, clon]);
+      });
+    } else {
+      state.maps[prefix].invalidateSize();
+      state.maps[markerKey].setLatLng([lat, lon]);
+    }
+  }
+
+  /* -------------------- Overview Data & Rendering -------------------- */
+  async function loadDonorDashboard() {
+    return loadHubOverview();
+  }
+
+  async function loadHubOverview() {
+    let overview = await api("/api/hub/overview", { auth: false });
+    if (overview.stats.total_donors === 0) {
+      await api("/api/hub/generate-demo", {
+        method: "POST",
+        body: { mode: "ensure" },
+        auth: false,
+      });
+      overview = await api("/api/hub/overview", { auth: false });
     }
 
-    container.innerHTML = items
-      .map((item) => {
-        const pct = Math.min(100, Math.round((item.units_fulfilled / item.units_needed) * 100));
-        let actions = "";
-        if (item.request_status === "open") {
-          if (item.my_status === "accepted") {
-            actions = `<button type="button" class="btn btn-ghost btn-sm" data-respond="${item.request_id}" data-action="cancel">Cancel Commitment</button>`;
-          } else {
-            actions = `
-              <button type="button" class="btn btn-success btn-sm" data-respond="${item.request_id}" data-action="accept">Accept &amp; Commit</button>
-              ${item.my_status !== "declined" ? `<button type="button" class="btn btn-ghost btn-sm" data-respond="${item.request_id}" data-action="decline">Decline</button>` : ""}
-            `;
-          }
-        }
+    state.requests = overview.requests;
+    state.donors = overview.donors;
 
-        return `
-          <div class="request-item">
-            <div class="request-item-top">
+    $("kpi-total-donors").textContent = overview.stats.total_donors;
+    $("kpi-eligible-donors").textContent = overview.stats.eligible_donors_today;
+    $("kpi-open-requests").textContent = overview.stats.open_requests;
+    $("kpi-units-needed").textContent = overview.stats.units_still_needed;
+    $("kpi-units-fulfilled").textContent = overview.stats.units_fulfilled_total;
+    $("dir-count-badge").textContent =
+      overview.stats.total_donors + overview.requests.length;
+
+    renderAskRequestsFeed();
+    renderDonateOpenRequests();
+    renderDirectoryTables();
+  }
+
+  /* -------------------- 1. Nearest Donor Search -------------------- */
+  async function runNearestDonorSearch() {
+    const group = $("search-blood-group").value;
+    const radius = parseFloat($("search-radius").value) || 10;
+    const lat = parseFloat($("search-lat").value) || 12.9716;
+    const lon = parseFloat($("search-lon").value) || 77.5946;
+
+    const url = `/api/hub/search-donors?blood_group=${encodeURIComponent(
+      group
+    )}&latitude=${lat}&longitude=${lon}&radius_km=${radius}&auto_expand=true`;
+    const result = await api(url, { auth: false });
+
+    $("search-compat-pill").textContent = `Compatible: ${result.compatible_donor_groups.join(", ")}`;
+    $("search-results-heading").textContent = `${result.matched_donors.length} Nearest Eligible Donors (${group})`;
+
+    const expBanner = $("search-expansion-banner");
+    if (result.radius_expanded) {
+      expBanner.classList.remove("hidden");
+      expBanner.textContent = `Fewer than 5 eligible donors matched within ${result.requested_radius_km} km — search radius automatically expanded to ${result.effective_radius_km} km.`;
+    } else {
+      expBanner.classList.add("hidden");
+    }
+
+    // Matched Donors List
+    const matchedEl = $("search-matched-list");
+    if (!result.matched_donors.length) {
+      matchedEl.innerHTML =
+        '<div class="empty-state">No eligible compatible donors found within this radius. Click "+ Generate Fake Demo Users" above or expand radius to 50 km.</div>';
+    } else {
+      matchedEl.innerHTML = result.matched_donors
+        .map(
+          (d, idx) => `
+          <div class="list-card">
+            <div class="list-card-top">
               <div>
-                <span class="badge badge-blood">${escapeHtml(item.blood_group_needed)}</span>
-                <strong style="margin-left:0.45rem;">${escapeHtml(item.hospital_name)}</strong>
+                <span class="badge badge-blood">${escapeHtml(d.blood_group)}</span>
+                <strong style="margin-left:0.45rem;">#${idx + 1} ${escapeHtml(d.name)}</strong>
               </div>
-              <div>
-                <span class="badge badge-${escapeHtml(item.urgency)}">${escapeHtml(item.urgency.toUpperCase())}</span>
-                <span class="badge badge-${escapeHtml(item.my_status)}">${escapeHtml(item.my_status)}</span>
-              </div>
+              <span class="badge badge-eligible">${d.distance_km} km away</span>
             </div>
-            <div class="request-meta">
-              <span>📍 <strong>${item.distance_km} km</strong> away</span>
-              <span>🩸 <strong>${item.units_fulfilled} / ${item.units_needed}</strong> units fulfilled</span>
-              <span>Request: <strong>${escapeHtml(item.request_status)}</strong></span>
+            <div class="meta-line">
+              <span>📞 <strong>${escapeHtml(d.phone)}</strong></span>
+              <span>${escapeHtml(d.sex)}, ${d.age} yrs, ${d.weight_kg} kg</span>
+              <span>Last donated: <strong>${d.last_donation_date || "First-time donor"}</strong></span>
             </div>
-            <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-            <div class="action-row">${actions}</div>
           </div>
-        `;
+        `
+        )
+        .join("");
+    }
+
+    // Excluded Nearby Donors List
+    const excludedEl = $("search-excluded-list");
+    if (!result.excluded_nearby_donors.length) {
+      excludedEl.innerHTML =
+        '<div class="empty-state">All compatible donors inside this radius are eligible today!</div>';
+    } else {
+      excludedEl.innerHTML = result.excluded_nearby_donors
+        .map(
+          (d) => `
+          <div class="list-card">
+            <div class="list-card-top">
+              <div>
+                <span class="badge badge-blood">${escapeHtml(d.blood_group)}</span>
+                <strong style="margin-left:0.45rem;">${escapeHtml(d.name)}</strong>
+                <small style="color:#64748b;margin-left:0.35rem;">(${d.distance_km} km)</small>
+              </div>
+              <span class="badge badge-ineligible">Excluded</span>
+            </div>
+            <div style="font-size:0.8rem;color:#b45309;">
+              ${d.reasons.map((r) => escapeHtml(r)).join(" • ")}
+            </div>
+          </div>
+        `
+        )
+        .join("");
+    }
+
+    // Plot on Search Map
+    initSearchMap();
+    if (state.maps.search && state.maps.searchLayer && typeof window.L !== "undefined") {
+      state.maps.searchLayer.clearLayers();
+      const center = [lat, lon];
+
+      window.L.circle(center, {
+        radius: result.effective_radius_km * 1000,
+        color: "#2563eb",
+        weight: 2,
+        fillColor: "#93c5fd",
+        fillOpacity: 0.14,
+      }).addTo(state.maps.searchLayer);
+
+      // Open urgent requests in crimson
+      state.requests
+        .filter((r) => r.status === "open")
+        .forEach((req) => {
+          window.L.circleMarker([req.latitude, req.longitude], {
+            radius: 7,
+            color: "#991b1b",
+            fillColor: "#dc2626",
+            fillOpacity: 0.85,
+            weight: 2,
+          })
+            .bindPopup(
+              `<strong>Urgent Request: ${escapeHtml(req.blood_group)}</strong><br/>${escapeHtml(req.hospital_name)}<br/>Units: ${req.units_fulfilled}/${req.units_needed}`
+            )
+            .addTo(state.maps.searchLayer);
+        });
+
+      // Excluded donors in slate
+      result.excluded_nearby_donors.forEach((d) => {
+        window.L.circleMarker([d.latitude, d.longitude], {
+          radius: 6,
+          color: "#fff",
+          fillColor: "#94a3b8",
+          fillOpacity: 0.85,
+          weight: 1.5,
+        })
+          .bindPopup(
+            `<strong>${escapeHtml(d.name)} (${escapeHtml(d.blood_group)})</strong><br/>Excluded: ${escapeHtml(d.reasons.join("; "))}`
+          )
+          .addTo(state.maps.searchLayer);
+      });
+
+      // Eligible matched donors in emerald
+      result.matched_donors.forEach((d) => {
+        window.L.circleMarker([d.latitude, d.longitude], {
+          radius: 8,
+          color: "#ffffff",
+          fillColor: "#059669",
+          fillOpacity: 0.95,
+          weight: 2,
+        })
+          .bindPopup(
+            `<strong>${escapeHtml(d.name)} (${escapeHtml(d.blood_group)})</strong><br/>Eligible · ${d.distance_km} km<br/>Phone: ${escapeHtml(d.phone)}`
+          )
+          .addTo(state.maps.searchLayer);
+      });
+
+      // Search center pin
+      window.L.circleMarker(center, {
+        radius: 9,
+        color: "#1e3a8a",
+        fillColor: "#2563eb",
+        fillOpacity: 1,
+        weight: 3,
       })
-      .join("");
-  }
+        .bindPopup(`<strong>Search Location</strong><br/>Recipient: ${escapeHtml(group)}`)
+        .addTo(state.maps.searchLayer);
 
-  /* -------------------- Hospital Portal Logic -------------------- */
-  async function loadHospitalDashboard() {
-    try {
-      const hosp = await api("/hospitals/me");
-      state.hospitalProfile = hosp;
-      $("hospital-name").value = hosp.name;
-      $("hospital-lat").value = hosp.latitude;
-      $("hospital-lon").value = hosp.longitude;
-
-      const badge = $("hospital-verified-badge");
-      badge.classList.remove("hidden");
-      badge.className = `badge ${hosp.verified ? "badge-accepted" : "badge-open"}`;
-      badge.textContent = hosp.verified ? "Verified Hospital" : "Pending Admin Verification";
-
-      if (state.hospitalMap) {
-        state.hospitalMap.setView([hosp.latitude, hosp.longitude], 12);
-      }
-      await loadHospitalRequests();
-    } catch (err) {
-      if (err.status === 404) {
-        state.hospitalProfile = null;
-        $("hospital-verified-badge").classList.add("hidden");
-        $("hospital-requests-list").innerHTML =
-          '<div class="empty-state">Save your hospital name and coordinates above before posting urgent blood requests.</div>';
-      } else {
-        toast(err.message, "error");
-      }
+      state.maps.search.setView(center, result.effective_radius_km > 15 ? 11 : 12);
     }
   }
 
-  async function loadHospitalRequests() {
-    const listEl = $("hospital-requests-list");
-    const requests = await api("/requests");
-    state.hospitalRequests = requests;
-
-    if (!requests.length) {
-      listEl.innerHTML =
-        '<div class="empty-state">No blood requests posted yet. Use the form above to post an urgent request.</div>';
-      $("matches-detail-box").innerHTML =
-        '<div class="empty-state">Post a blood request to view compatible nearby donors on the map.</div>';
+  /* -------------------- 2. Ask for Blood Feed -------------------- */
+  function renderAskRequestsFeed() {
+    const feed = $("ask-requests-feed");
+    if (!state.requests.length) {
+      feed.innerHTML = '<div class="empty-state">No blood requests posted yet.</div>';
       return;
     }
 
-    if (!state.selectedRequestId || !requests.some((r) => r.id === state.selectedRequestId)) {
-      state.selectedRequestId = requests[0].id;
-    }
-
-    listEl.innerHTML = requests
+    feed.innerHTML = state.requests
       .map((r) => {
         const pct = Math.min(100, Math.round((r.units_fulfilled / r.units_needed) * 100));
-        const selected = r.id === state.selectedRequestId ? "selected" : "";
         return `
-          <div class="request-item ${selected}">
-            <div class="request-item-top">
+          <div class="list-card">
+            <div class="list-card-top">
               <div>
                 <span class="badge badge-blood">${escapeHtml(r.blood_group)}</span>
-                <strong style="margin-left:0.4rem;">Request #${r.id}</strong>
+                <strong style="margin-left:0.45rem;">${escapeHtml(r.hospital_name)}</strong>
               </div>
               <div>
                 <span class="badge badge-${escapeHtml(r.urgency)}">${escapeHtml(r.urgency.toUpperCase())}</span>
                 <span class="badge badge-${escapeHtml(r.status)}">${escapeHtml(r.status)}</span>
               </div>
             </div>
-            <div class="request-meta">
-              <span>Matched: <strong>${r.matched_count}</strong></span>
-              <span>Accepted: <strong>${r.accepted_count}</strong></span>
+            <div class="meta-line">
               <span>Units: <strong>${r.units_fulfilled}/${r.units_needed}</strong></span>
-              <span>Radius: <strong>${r.effective_radius_km} km</strong></span>
+              <span>Matched nearby donors: <strong>${r.matched_count}</strong></span>
+              <span>Compatible: ${escapeHtml(r.compatible_groups.join(", "))}</span>
             </div>
             <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-            <div class="action-row">
-              <button type="button" class="btn btn-secondary btn-sm" data-inspect-req="${r.id}">View Matches &amp; Map</button>
+            <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" data-find-for-req="${r.id}">
+                🔍 Show Nearest Donors on Map
+              </button>
               ${
                 r.status === "open"
-                  ? `<button type="button" class="btn btn-success btn-sm" data-close-req="${r.id}" data-status="fulfilled">Mark Fulfilled</button>
-                     <button type="button" class="btn btn-ghost btn-sm" data-close-req="${r.id}" data-status="closed">Close</button>`
+                  ? `<button type="button" class="btn btn-success btn-sm" data-goto-donate="${r.id}">🩸 Fulfill / Donate</button>`
                   : ""
               }
             </div>
@@ -468,392 +384,429 @@
         `;
       })
       .join("");
-
-    await inspectRequestMatches(state.selectedRequestId);
   }
 
-  async function inspectRequestMatches(requestId) {
-    state.selectedRequestId = requestId;
-    const detail = await api(`/requests/${requestId}/matches`);
-    const req = detail.request;
-    const matches = detail.matches;
+  /* -------------------- 3. Donate Blood View -------------------- */
+  function renderDonateOpenRequests() {
+    const container = $("donate-open-requests");
+    const openReqs = state.requests.filter((r) => r.status === "open");
 
-    $("matches-panel-title").textContent = `Request #${req.id} (${req.blood_group}) — ${matches.length} Matched Donors`;
-    plotHospitalMatchesOnMap(req, matches);
-
-    const box = $("matches-detail-box");
-    if (!matches.length) {
-      box.innerHTML =
-        '<div class="empty-state">No compatible, eligible donors were found within 25 km for this blood group right now.</div>';
+    if (!openReqs.length) {
+      container.innerHTML =
+        '<div class="empty-state">All current blood requests are fulfilled! Post a new request in "Ask for Blood" or generate more demo requests.</div>';
       return;
     }
 
-    const rows = matches
-      .map((m) => {
-        const contact =
-          m.status === "accepted" && m.donor_name
-            ? `<strong>${escapeHtml(m.donor_name)}</strong><br/><span style="color:#059669;font-weight:600;">${escapeHtml(m.donor_phone)}</span>`
-            : `<span style="color:#64748b;">Hidden until donor accepts</span>`;
+    const eligibleDonors = state.donors.filter((d) => d.eligible_today);
+
+    container.innerHTML = openReqs
+      .map((req) => {
+        const pct = Math.min(100, Math.round((req.units_fulfilled / req.units_needed) * 100));
+        const compatibleDonors = eligibleDonors.filter((d) =>
+          req.compatible_groups.includes(d.blood_group)
+        );
+
+        let selectorHtml = "";
+        if (!compatibleDonors.length) {
+          selectorHtml = `<span style="font-size:0.8rem;color:#b45309;">No uncommitted eligible ${escapeHtml(req.compatible_groups.join("/"))} donors right now — register one on the right!</span>`;
+        } else {
+          const options = compatibleDonors
+            .map((d) => {
+              const selected = d.id === state.lastRegisteredDonorId ? "selected" : "";
+              return `<option value="${d.id}" ${selected}>${escapeHtml(d.name)} (${escapeHtml(d.blood_group)}) — ${escapeHtml(d.phone)}</option>`;
+            })
+            .join("");
+          selectorHtml = `
+            <div class="donate-inline-row">
+              <select id="donor-pick-${req.id}">${options}</select>
+              <button type="button" class="btn btn-success btn-sm" data-fulfill-req="${req.id}">
+                🩸 Donate 1 Unit
+              </button>
+            </div>
+          `;
+        }
+
+        const acceptedNames = req.accepted_donors.length
+          ? `<div style="font-size:0.78rem;color:#059669;margin-bottom:0.45rem;">✓ Donated by: ${req.accepted_donors
+              .map((a) => `${escapeHtml(a.name)} (${escapeHtml(a.blood_group)})`)
+              .join(", ")}</div>`
+          : "";
+
+        return `
+          <div class="list-card">
+            <div class="list-card-top">
+              <div>
+                <span class="badge badge-blood">${escapeHtml(req.blood_group)}</span>
+                <strong style="margin-left:0.45rem;">${escapeHtml(req.hospital_name)}</strong>
+              </div>
+              <span class="badge badge-${escapeHtml(req.urgency)}">${escapeHtml(req.urgency.toUpperCase())}</span>
+            </div>
+            <div class="meta-line">
+              <span>Needs: <strong>${req.units_fulfilled} / ${req.units_needed} units</strong></span>
+              <span>Accepts: <strong>${escapeHtml(req.compatible_groups.join(", "))}</strong></span>
+            </div>
+            <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+            ${acceptedNames}
+            ${selectorHtml}
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  /* -------------------- 4. Directory Tables -------------------- */
+  function renderDirectoryTables() {
+    const reqBody = $("dir-requests-tbody");
+    reqBody.innerHTML = state.requests
+      .map(
+        (r) => `
+        <tr>
+          <td>#${r.id}</td>
+          <td><strong>${escapeHtml(r.hospital_name)}</strong></td>
+          <td><span class="badge badge-blood">${escapeHtml(r.blood_group)}</span></td>
+          <td><span class="badge badge-${escapeHtml(r.urgency)}">${escapeHtml(r.urgency.toUpperCase())}</span></td>
+          <td><strong>${r.units_fulfilled} / ${r.units_needed}</strong> units</td>
+          <td>${r.matched_count} matched (${r.accepted_count} accepted)</td>
+          <td><span class="badge badge-${escapeHtml(r.status)}">${escapeHtml(r.status)}</span></td>
+        </tr>
+      `
+      )
+      .join("");
+
+    const groupFilter = $("dir-filter-group").value;
+    const eligFilter = $("dir-filter-elig").value;
+
+    const filteredDonors = state.donors.filter((d) => {
+      if (groupFilter !== "ALL" && d.blood_group !== groupFilter) return false;
+      if (eligFilter === "ELIGIBLE" && !d.eligible_today) return false;
+      if (eligFilter === "INELIGIBLE" && d.eligible_today) return false;
+      return true;
+    });
+
+    const donorBody = $("dir-donors-tbody");
+    donorBody.innerHTML = filteredDonors
+      .map((d) => {
+        const statusHtml = d.eligible_today
+          ? `<span class="badge badge-eligible">Eligible Today</span>`
+          : `<span class="badge badge-ineligible">Ineligible</span> <small style="color:#64748b;">${escapeHtml(d.reasons.join(" "))}</small>`;
 
         return `
           <tr>
-            <td><span class="badge badge-blood">${escapeHtml(m.blood_group)}</span></td>
-            <td><strong>${m.distance_km} km</strong> <small style="color:#64748b;">(${escapeHtml(m.location_precision)})</small></td>
-            <td><span class="badge badge-${escapeHtml(m.status)}">${escapeHtml(m.status)}</span></td>
-            <td>${contact}</td>
+            <td><strong>${escapeHtml(d.name)}</strong></td>
+            <td><span class="badge badge-blood">${escapeHtml(d.blood_group)}</span></td>
+            <td>${escapeHtml(d.sex)}, ${d.age}y, ${d.weight_kg} kg</td>
+            <td>${escapeHtml(d.phone)}</td>
+            <td>${escapeHtml(d.last_donation_date || "Never")}</td>
+            <td>${statusHtml}</td>
           </tr>
         `;
       })
       .join("");
+  }
 
-    box.innerHTML = `
-      <div class="matches-table-wrap">
-        <table class="matches-table">
-          <thead>
-            <tr>
-              <th>Group</th>
-              <th>Distance</th>
-              <th>Response</th>
-              <th>Donor Contact (Privacy Protected)</th>
-            </tr>
-          </thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-    `;
+  /* -------------------- 5. JWT Session Panel -------------------- */
+  async function refreshJwtAccountState() {
+    if (!state.token) {
+      $("jwt-logged-out").classList.remove("hidden");
+      $("jwt-logged-in").classList.add("hidden");
+      return;
+    }
+    try {
+      const me = await api("/auth/me");
+      state.authUser = me;
+      $("jwt-logged-out").classList.add("hidden");
+      $("jwt-logged-in").classList.remove("hidden");
+      $("jwt-profile-box").innerHTML = `
+        <strong>Authenticated via HS256 JWT + SQLite AuthSession</strong><br/>
+        Name: ${escapeHtml(me.name)} · Email: ${escapeHtml(me.email)} · Role: <strong>${escapeHtml(me.role)}</strong>
+      `;
+    } catch (_err) {
+      state.token = null;
+      localStorage.removeItem(TOKEN_KEY);
+      $("jwt-logged-out").classList.remove("hidden");
+      $("jwt-logged-in").classList.add("hidden");
+    }
   }
 
   /* -------------------- Event Listeners -------------------- */
-  function setupEventListeners() {
-    // Auth Tabs
-    $("tab-login").addEventListener("click", () => {
-      $("tab-login").classList.add("active");
-      $("tab-register").classList.remove("active");
-      $("form-login").classList.remove("hidden");
-      $("form-register").classList.add("hidden");
+  function bindEvents() {
+    // Tab buttons
+    document.querySelectorAll(".nav-tab").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
     });
 
-    $("tab-register").addEventListener("click", () => {
-      $("tab-register").classList.add("active");
-      $("tab-login").classList.remove("active");
-      $("form-register").classList.remove("hidden");
-      $("form-login").classList.add("hidden");
-    });
-
-    // Live Password Rule Indicator
-    $("reg-password").addEventListener("input", (e) => {
-      const val = e.target.value || "";
-      const checks = {
-        len: val.length >= 10 && val.length <= 128,
-        upper: /[A-Z]/.test(val),
-        lower: /[a-z]/.test(val),
-        digit: /[0-9]/.test(val),
-        special: /[^A-Za-z0-9\s]/.test(val),
-      };
-      document.querySelectorAll("#pw-rules li").forEach((li) => {
-        const key = li.getAttribute("data-rule");
-        li.classList.toggle("ok", Boolean(checks[key]));
-      });
-    });
-
-    // Login Submit
-    $("form-login").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const btn = $("btn-login-submit");
-      btn.disabled = true;
+    // Generate Demo Users & Requests
+    async function triggerGenerateDemo() {
       try {
-        const res = await api("/auth/login", {
+        const res = await api("/api/hub/generate-demo", {
           method: "POST",
-          body: {
-            email: $("login-email").value.trim(),
-            password: $("login-password").value,
-          },
+          body: { mode: "add_batch" },
+          auth: false,
         });
-        saveToken(res.access_token);
-        state.user = await api("/auth/me");
-        $("login-password").value = "";
-        toast(`Signed in as ${state.user.name}`, "success");
-        renderActiveView();
-      } catch (err) {
-        toast(err.message, "error");
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
-    // Register Submit
-    $("form-register").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const btn = $("btn-register-submit");
-      btn.disabled = true;
-      const email = $("reg-email").value.trim();
-      const password = $("reg-password").value;
-      try {
-        await api("/auth/register", {
-          method: "POST",
-          body: {
-            name: $("reg-name").value.trim(),
-            email,
-            phone: $("reg-phone").value.trim(),
-            password,
-            confirm_password: $("reg-confirm").value,
-            role: $("reg-role").value,
-          },
-        });
-        const loginRes = await api("/auth/login", {
-          method: "POST",
-          body: { email, password },
-        });
-        saveToken(loginRes.access_token);
-        state.user = await api("/auth/me");
-        $("form-register").reset();
-        toast("Account created! Complete your profile to get started.", "success");
-        renderActiveView();
-      } catch (err) {
-        toast(err.message, "error");
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
-    // Demo Quick Launchers
-    async function launchDemoRole(kind) {
-      try {
-        toast("Preparing demo dataset...", "info");
-        const demo = await api("/demo/seed", { method: "POST" });
-        const email = kind === "hospital" ? demo.demo_hospital_email : demo.demo_donor_email;
-        const loginRes = await api("/auth/login", {
-          method: "POST",
-          body: { email, password: demo.demo_password },
-        });
-        saveToken(loginRes.access_token);
-        state.user = await api("/auth/me");
-        toast(`Signed into Demo ${kind === "hospital" ? "Hospital" : "Donor"} account!`, "success");
-        renderActiveView();
+        toast(res.message, "success");
+        await loadHubOverview();
+        await runNearestDonorSearch();
       } catch (err) {
         toast(err.message, "error");
       }
     }
 
-    $("btn-demo-hospital").addEventListener("click", () => launchDemoRole("hospital"));
-    $("btn-demo-donor").addEventListener("click", () => launchDemoRole("donor"));
+    $("btn-generate-demo").addEventListener("click", triggerGenerateDemo);
+    $("btn-dir-add-demo").addEventListener("click", triggerGenerateDemo);
 
-    // Logout
-    $("btn-logout").addEventListener("click", async () => {
-      try {
-        if (state.token) {
-          await api("/auth/logout", { method: "POST" });
-        }
-      } catch (_err) {
-        // Ignore already-expired session errors during sign-out
-      } finally {
-        clearSession();
-        toast("Signed out cleanly.", "info");
-        renderActiveView();
-      }
+    // Search Nearest Donors form
+    $("form-search-donors").addEventListener("submit", (e) => {
+      e.preventDefault();
+      runNearestDonorSearch();
     });
+    $("search-blood-group").addEventListener("change", runNearestDonorSearch);
+    $("search-radius").addEventListener("change", runNearestDonorSearch);
 
-    // Preset Coordinates & GPS
-    document.querySelectorAll(".preset-loc").forEach((btn) => {
+    // Preset location buttons across all 3 forms
+    document.querySelectorAll(".loc-preset").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const target = btn.getAttribute("data-target");
+        const prefix = btn.getAttribute("data-prefix");
         const lat = parseFloat(btn.getAttribute("data-lat"));
         const lon = parseFloat(btn.getAttribute("data-lon"));
-        $(`${target}-lat`).value = lat;
-        $(`${target}-lon`).value = lon;
-        if (target === "donor" && state.donorMap && state.donorMarker) {
-          state.donorMarker.setLatLng([lat, lon]);
-          state.donorMap.setView([lat, lon], 13);
-        } else if (target === "hospital" && state.hospitalMap) {
-          state.hospitalMap.setView([lat, lon], 13);
+        $(`${prefix}-lat`).value = lat;
+        $(`${prefix}-lon`).value = lon;
+
+        if (prefix === "search") {
+          runNearestDonorSearch();
+        } else if (state.maps[prefix] && state.maps[`${prefix}Marker`]) {
+          state.maps[`${prefix}Marker`].setLatLng([lat, lon]);
+          state.maps[prefix].setView([lat, lon], 13);
         }
       });
     });
 
-    function useBrowserGps(target) {
+    // Browser GPS for Search
+    $("btn-search-gps").addEventListener("click", () => {
       if (!navigator.geolocation) {
-        toast("Geolocation is not supported by this browser.", "error");
+        toast("Browser GPS is unavailable.", "error");
         return;
       }
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          const lat = Number(pos.coords.latitude.toFixed(6));
-          const lon = Number(pos.coords.longitude.toFixed(6));
-          $(`${target}-lat`).value = lat;
-          $(`${target}-lon`).value = lon;
-          if (target === "donor" && state.donorMap && state.donorMarker) {
-            state.donorMarker.setLatLng([lat, lon]);
-            state.donorMap.setView([lat, lon], 14);
-          } else if (target === "hospital" && state.hospitalMap) {
-            state.hospitalMap.setView([lat, lon], 14);
-          }
-          toast("GPS coordinates captured!", "success");
+          $("search-lat").value = Number(pos.coords.latitude.toFixed(6));
+          $("search-lon").value = Number(pos.coords.longitude.toFixed(6));
+          toast("Updated search center to your GPS coordinates!", "success");
+          runNearestDonorSearch();
         },
-        () => toast("Could not access browser GPS. Click on the map or pick an area instead.", "error")
+        () => toast("GPS permission declined — click anywhere on the map instead.", "error")
       );
-    }
+    });
 
-    $("btn-donor-gps").addEventListener("click", () => useBrowserGps("donor"));
-    $("btn-hospital-gps").addEventListener("click", () => useBrowserGps("hospital"));
-
-    // Save Donor Profile
-    $("form-donor-profile").addEventListener("submit", async (e) => {
+    // Ask for Blood Submit
+    $("form-ask-blood").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
-        const body = {
-          blood_group: $("donor-blood-group").value,
-          sex: $("donor-sex").value,
-          dob: $("donor-dob").value,
-          weight_kg: parseFloat($("donor-weight").value),
-          latitude: parseFloat($("donor-lat").value),
-          longitude: parseFloat($("donor-lon").value),
-          last_donation_date: $("donor-last-donation").value || null,
-          deferred_until: $("donor-deferred-until").value || null,
-          available: $("donor-available").checked,
-        };
-        const saved = await api("/donors/me", { method: "PUT", body });
-        state.donorProfile = saved;
-        populateDonorForm(saved);
-        await Promise.all([loadDonorEligibility(), loadDonorInbox()]);
-        toast("Donor profile saved!", "success");
-      } catch (err) {
-        toast(err.message, "error");
-      }
-    });
-
-    // Toggle Donor Availability
-    $("btn-toggle-availability").addEventListener("click", async () => {
-      if (!state.donorProfile) return;
-      try {
-        const updated = await api("/donors/me/availability", {
-          method: "PATCH",
-          body: { available: !state.donorProfile.available },
+        const created = await api("/api/hub/ask-blood", {
+          method: "POST",
+          auth: false,
+          body: {
+            requester_name: $("ask-name").value.trim(),
+            contact_phone: $("ask-phone").value.trim(),
+            blood_group: $("ask-blood-group").value,
+            units_needed: parseInt($("ask-units").value, 10),
+            urgency: $("ask-urgency").value,
+            radius_km: parseFloat($("ask-radius").value),
+            latitude: parseFloat($("ask-lat").value),
+            longitude: parseFloat($("ask-lon").value),
+          },
         });
-        state.donorProfile = updated;
-        populateDonorForm(updated);
-        await loadDonorEligibility();
-        toast(`Availability ${updated.available ? "enabled" : "paused"}.`, "success");
+        toast(
+          `Urgent ${created.blood_group} request posted! Matched ${created.matched_count} nearby eligible donor(s).`,
+          "success"
+        );
+        $("ask-name").value = "";
+        $("ask-phone").value = "";
+        await loadHubOverview();
+
+        // Jump straight to Search Map centered on the newly posted request!
+        $("search-blood-group").value = created.blood_group;
+        $("search-lat").value = created.latitude;
+        $("search-lon").value = created.longitude;
+        switchTab("search");
+        await runNearestDonorSearch();
       } catch (err) {
         toast(err.message, "error");
       }
     });
 
-    $("btn-refresh-inbox").addEventListener("click", () => {
-      if (state.donorProfile) loadDonorInbox();
+    // Ask Feed delegation (Show on map / Go to Donate)
+    $("ask-requests-feed").addEventListener("click", async (e) => {
+      const findBtn = e.target.closest("[data-find-for-req]");
+      if (findBtn) {
+        const reqId = parseInt(findBtn.getAttribute("data-find-for-req"), 10);
+        const req = state.requests.find((r) => r.id === reqId);
+        if (req) {
+          $("search-blood-group").value = req.blood_group;
+          $("search-lat").value = req.latitude;
+          $("search-lon").value = req.longitude;
+          switchTab("search");
+          await runNearestDonorSearch();
+        }
+        return;
+      }
+      if (e.target.closest("[data-goto-donate]")) {
+        switchTab("donate");
+      }
     });
 
-    // Donor Inbox Accept / Decline / Cancel Delegation
-    $("donor-inbox-list").addEventListener("click", async (e) => {
-      const btn = e.target.closest("[data-respond]");
+    // Quick Donor Registration Submit
+    $("form-quick-donor").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api("/api/hub/donate-register", {
+          method: "POST",
+          auth: false,
+          body: {
+            name: $("qd-name").value.trim(),
+            phone: $("qd-phone").value.trim(),
+            blood_group: $("qd-blood-group").value,
+            sex: $("qd-sex").value,
+            weight_kg: parseFloat($("qd-weight").value),
+            dob: $("qd-dob").value,
+            last_donation_date: $("qd-last-donation").value || null,
+            latitude: parseFloat($("qd-lat").value),
+            longitude: parseFloat($("qd-lon").value),
+          },
+        });
+        state.lastRegisteredDonorId = res.donor_id;
+        $("qd-name").value = "";
+        $("qd-phone").value = "";
+
+        if (res.eligible_today) {
+          toast(
+            `${res.name} (${res.blood_group}) registered & ELIGIBLE! Select them on the left to donate now.`,
+            "success"
+          );
+        } else {
+          toast(
+            `${res.name} registered, but currently ineligible: ${res.reasons.join(" ")}`,
+            "info"
+          );
+        }
+        await loadHubOverview();
+        await runNearestDonorSearch();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+
+    // Fulfill / Donate 1 Unit click
+    $("donate-open-requests").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-fulfill-req]");
       if (!btn) return;
-      const reqId = btn.getAttribute("data-respond");
-      const action = btn.getAttribute("data-action");
+      const reqId = parseInt(btn.getAttribute("data-fulfill-req"), 10);
+      const selectEl = $(`donor-pick-${reqId}`);
+      if (!selectEl || !selectEl.value) return;
+
       btn.disabled = true;
       try {
-        await api(`/requests/${reqId}/respond`, {
+        const res = await api("/api/hub/donate-fulfill", {
           method: "POST",
-          body: { action },
+          auth: false,
+          body: {
+            request_id: reqId,
+            donor_id: parseInt(selectEl.value, 10),
+          },
         });
-        toast(`Request #${reqId}: response '${action}' recorded.`, "success");
-        await loadDonorInbox();
+        toast(res.message, "success");
+        await loadHubOverview();
+        await runNearestDonorSearch();
       } catch (err) {
         toast(err.message, "error");
         btn.disabled = false;
       }
     });
 
-    // Save Hospital Profile
-    $("form-hospital-profile").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        const saved = await api("/hospitals/me", {
-          method: "PUT",
-          body: {
-            name: $("hospital-name").value.trim(),
-            latitude: parseFloat($("hospital-lat").value),
-            longitude: parseFloat($("hospital-lon").value),
-          },
-        });
-        state.hospitalProfile = saved;
-        toast("Hospital profile saved!", "success");
-        await loadHospitalDashboard();
-      } catch (err) {
-        toast(err.message, "error");
-      }
-    });
+    // Directory filters
+    $("dir-filter-group").addEventListener("change", renderDirectoryTables);
+    $("dir-filter-elig").addEventListener("change", renderDirectoryTables);
 
-    // Create Urgent Blood Request
-    $("form-create-request").addEventListener("submit", async (e) => {
+    // JWT Login / Register / Logout
+    $("form-jwt-login").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
-        const created = await api("/requests", {
+        const res = await api("/auth/login", {
           method: "POST",
+          auth: false,
           body: {
-            blood_group: $("req-blood-group").value,
-            units_needed: parseInt($("req-units").value, 10),
-            urgency: $("req-urgency").value,
-            radius_km: parseFloat($("req-radius").value),
+            email: $("jwt-email").value.trim(),
+            password: $("jwt-password").value,
           },
         });
-        state.selectedRequestId = created.id;
-        const expandedMsg = created.radius_expanded
-          ? ` (radius auto-expanded to ${created.effective_radius_km} km)`
-          : "";
-        toast(
-          `Request #${created.id} posted! Notified ${created.matched_count} eligible donor(s)${expandedMsg}.`,
-          "success"
-        );
-        await loadHospitalRequests();
+        state.token = res.access_token;
+        localStorage.setItem(TOKEN_KEY, res.access_token);
+        toast(`Authenticated as ${res.user.name} (${res.user.role})`, "success");
+        await refreshJwtAccountState();
       } catch (err) {
         toast(err.message, "error");
       }
     });
 
-    $("btn-refresh-requests").addEventListener("click", () => {
-      if (state.hospitalProfile) loadHospitalRequests();
+    $("btn-jwt-logout").addEventListener("click", async () => {
+      try {
+        await api("/auth/logout", { method: "POST" });
+      } catch (_err) {
+        // Ignore
+      }
+      state.token = null;
+      localStorage.removeItem(TOKEN_KEY);
+      toast("JWT session revoked in SQLite.", "info");
+      await refreshJwtAccountState();
     });
 
-    // Hospital Request Actions Delegation
-    $("hospital-requests-list").addEventListener("click", async (e) => {
-      const inspectBtn = e.target.closest("[data-inspect-req]");
-      if (inspectBtn) {
-        const id = parseInt(inspectBtn.getAttribute("data-inspect-req"), 10);
-        state.selectedRequestId = id;
-        await loadHospitalRequests();
-        return;
-      }
-
-      const closeBtn = e.target.closest("[data-close-req]");
-      if (closeBtn) {
-        const id = parseInt(closeBtn.getAttribute("data-close-req"), 10);
-        const newStatus = closeBtn.getAttribute("data-status");
-        try {
-          await api(`/requests/${id}`, {
-            method: "PATCH",
-            body: { status: newStatus },
-          });
-          toast(`Request #${id} marked ${newStatus}.`, "success");
-          await loadHospitalRequests();
-        } catch (err) {
-          toast(err.message, "error");
-        }
+    $("form-jwt-register").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const email = $("jreg-email").value.trim();
+        const pw = $("jreg-pw").value;
+        await api("/auth/register", {
+          method: "POST",
+          auth: false,
+          body: {
+            role: $("jreg-role").value,
+            name: $("jreg-name").value.trim(),
+            email,
+            phone: $("jreg-phone").value.trim(),
+            password: pw,
+            confirm_password: $("jreg-confirm").value,
+          },
+        });
+        $("jwt-email").value = email;
+        $("jwt-password").value = pw;
+        $("form-jwt-register").reset();
+        toast("Account created! Click 'Sign In with JWT' on the left.", "success");
+      } catch (err) {
+        toast(err.message, "error");
       }
     });
   }
 
-  /* -------------------- Bootstrap -------------------- */
-  async function init() {
-    setupEventListeners();
-    checkApiHealth();
-
-    if (state.token) {
-      try {
-        state.user = await api("/auth/me");
-      } catch (_err) {
-        clearSession();
-      }
+  /* -------------------- Health & Bootstrap -------------------- */
+  async function checkHealth() {
+    const pill = $("api-status-pill");
+    const label = $("api-status-text");
+    try {
+      const h = await api("/health", { auth: false });
+      pill.classList.remove("offline");
+      label.textContent = h.status === "ok" ? "Live · SQLite Ready" : "Degraded";
+    } catch (_err) {
+      pill.classList.add("offline");
+      label.textContent = "Offline";
     }
-    renderActiveView();
+  }
+
+  async function init() {
+    bindEvents();
+    initSearchMap();
+    await checkHealth();
+    await loadHubOverview();
+    await runNearestDonorSearch();
+    await refreshJwtAccountState();
   }
 
   document.addEventListener("DOMContentLoaded", init);

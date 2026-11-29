@@ -26,6 +26,7 @@ from app.models import User
 from app.routers.auth import router as auth_router
 from app.routers.donors import router as donors_router
 from app.routers.hospitals import router as hospitals_router
+from app.routers.public_hub import router as public_hub_router
 from app.routers.requests import router as requests_router
 from app.schemas import HealthResponse
 from app.security.dependencies import get_request_db
@@ -116,14 +117,14 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                 target_engine=app_engine,
                 database_path=active_settings.database_path,
             )
-            if active_settings.app_env == "production":
+            if active_settings.app_env != "testing":
                 from seed import seed_demo_dataset
 
                 with app_session_factory() as seed_session:
                     user_count = seed_session.scalar(select(func.count()).select_from(User))
                     if user_count == 0:
                         seed_demo_dataset(seed_session)
-                        logger.info("Initialized demo dataset on empty production database.")
+                        logger.info("Initialized demo dataset on empty database.")
         except DatabaseInitializationError as exc:
             logger.error("Application startup aborted: %s", exc)
             app_engine.dispose()
@@ -222,6 +223,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     application.include_router(donors_router)
     application.include_router(hospitals_router)
     application.include_router(requests_router)
+    application.include_router(public_hub_router)
 
     return application
 

@@ -237,3 +237,79 @@ def test_demo_seed_endpoint_is_idempotent(temp_db_path: Path) -> None:
         second = client.post("/demo/seed")
         assert second.status_code == 200
         assert second.json()["seeded"] is False
+
+
+def test_public_hub_ask_blood_donate_search_nearest_and_demo_batches(
+    temp_db_path: Path,
+) -> None:
+    settings = Settings(app_env="testing", database_path=temp_db_path)
+    with TestClient(create_app(settings)) as client:
+        # 1. Seed base demo users + add an extra fake demo batch
+        seed_base = client.post("/api/hub/generate-demo", json={"mode": "ensure"})
+        assert seed_base.status_code == 200
+        assert seed_base.json()["donors_added"] == 36
+        assert seed_base.json()["requests_added"] == 6
+
+        seed_extra = client.post("/api/hub/generate-demo", json={"mode": "add_batch"})
+        assert seed_extra.status_code == 200
+        assert seed_extra.json()["donors_added"] == 8
+        assert seed_extra.json()["requests_added"] == 2
+
+        overview = client.get("/api/hub/overview").json()
+        assert overview["stats"]["total_donors"] == 44
+        assert len(overview["requests"]) == 8
+
+        # 2. Search nearest donors for O+ (returns ranked eligible + excluded reasons)
+        search = client.get(
+            "/api/hub/search-donors?blood_group=O%2B&latitude=12.9716&longitude=77.5946&radius_km=15"
+        )
+        assert search.status_code == 200
+        s_body = search.json()
+        assert len(s_body["matched_donors"]) > 0
+        assert len(s_body["excluded_nearby_donors"]) > 0
+        distances = [d["distance_km"] for d in s_body["matched_donors"]]
+        assert distances == sorted(distances)
+
+        # 3. Ask for blood directly from the website
+        ask_res = client.post(
+            "/api/hub/ask-blood",
+            json={
+                "requester_name": "Sunrise Emergency ICU",
+                "contact_phone": "+919845099888",
+                "blood_group": "A+",
+                "units_needed": 1,
+                "urgency": "critical",
+                "radius_km": 10.0,
+                "latitude": 12.9716,
+                "longitude": 77.5946,
+            },
+        )
+        assert ask_res.status_code == 201
+        req_id = ask_res.json()["id"]
+
+        # 4. Register a brand-new O- donor from the website and fulfill the request
+        reg_donor = client.post(
+            "/api/hub/donate-register",
+            json={
+                "name": "Website Volunteer Donor",
+                "phone": "+919888777666",
+                "blood_group": "O-",
+                "sex": "male",
+                "dob": "1997-03-10",
+                "weight_kg": 71.0,
+                "latitude": 12.9725,
+                "longitude": 77.5955,
+            },
+        )
+        assert reg_donor.status_code == 201
+        new_donor_id = reg_donor.json()["donor_id"]
+        assert reg_donor.json()["eligible_today"] is True
+
+        fulfill_res = client.post(
+            "/api/hub/donate-fulfill",
+            json={"request_id": req_id, "donor_id": new_donor_id},
+        )
+        assert fulfill_res.status_code == 200
+        assert fulfill_res.json()["request_status"] == "fulfilled"
+        assert fulfill_res.json()["units_fulfilled"] == 1
+
