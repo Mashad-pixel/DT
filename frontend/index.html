@@ -40,28 +40,20 @@
     </div>
 
     <div class="drawer-list">
-      <!-- Animated Liquid Blood-Wave Colour Theme Switch -->
+      <!-- Animated Wave-Physics Blood Colour Theme Switch -->
       <div class="drawer-theme-row">
         <div class="drawer-theme-meta">
           <strong>Colour Theme</strong>
-          <span id="theme-status-label">Cream Light</span>
+          <span id="theme-status-label">Blood Pink Light</span>
         </div>
         <button
           id="drawer-theme-toggle"
           type="button"
           class="blood-theme-switch"
-          aria-label="Toggle Creamy Light or Dark Blood Wave Theme"
+          aria-label="Toggle Light Blood Pink or Dark Blood Red Theme"
         >
-          <span class="blood-switch-liquid">
-            <span class="blood-liquid-core"></span>
-            <svg class="blood-liquid-wave back" viewBox="0 0 24 80" preserveAspectRatio="none">
-              <path d="M0,0 L12,0 C24,14 2,28 15,40 C24,52 3,66 13,80 L0,80 Z"></path>
-            </svg>
-            <svg class="blood-liquid-wave" viewBox="0 0 24 80" preserveAspectRatio="none">
-              <path d="M0,0 L10,0 C23,13 1,27 14,40 C23,53 2,67 12,80 L0,80 Z"></path>
-            </svg>
-          </span>
-          <span class="blood-switch-knob"></span>
+          <canvas class="blood-physics-canvas"></canvas>
+          <span class="blood-switch-gloss"></span>
         </button>
       </div>
 
@@ -146,23 +138,15 @@
     </div>
 
     <div class="appbar-right">
-      <!-- Compact Blood-Wave Colour Theme Icon in Header -->
+      <!-- Compact Wave-Physics Blood Colour Theme Icon in Header -->
       <button
         id="header-theme-toggle"
         type="button"
         class="blood-theme-switch compact"
-        aria-label="Toggle Creamy Light or Dark Theme"
+        aria-label="Toggle Light Blood Pink or Dark Blood Red Theme"
       >
-        <span class="blood-switch-liquid">
-          <span class="blood-liquid-core"></span>
-          <svg class="blood-liquid-wave back" viewBox="0 0 24 80" preserveAspectRatio="none">
-            <path d="M0,0 L12,0 C24,14 2,28 15,40 C24,52 3,66 13,80 L0,80 Z"></path>
-          </svg>
-          <svg class="blood-liquid-wave" viewBox="0 0 24 80" preserveAspectRatio="none">
-            <path d="M0,0 L10,0 C23,13 1,27 14,40 C23,53 2,67 12,80 L0,80 Z"></path>
-          </svg>
-        </span>
-        <span class="blood-switch-knob"></span>
+        <canvas class="blood-physics-canvas"></canvas>
+        <span class="blood-switch-gloss"></span>
       </button>
       <span id="user-badge" class="avatar-pill hidden">User</span>
     </div>

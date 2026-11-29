@@ -128,6 +128,268 @@
   }
   window.loadDonorDashboard = loadDonorDashboard;
 
+  /* -------------------- Real Spring-Coupled Wave Physics Engine for Theme Buttons -------------------- */
+  const wavePhysicsEngine = (function () {
+    const NODE_COUNT = 26;
+    const TENSION = 0.045;
+    const DAMPING = 0.042;
+    const SPREAD = 0.27;
+
+    const heights = new Float32Array(NODE_COUNT);
+    const velocities = new Float32Array(NODE_COUNT);
+    const leftDeltas = new Float32Array(NODE_COUNT);
+    const rightDeltas = new Float32Array(NODE_COUNT);
+
+    let xPos = 0; // 0 = pooled Left (Light Blood-Pink), 1 = surged Right (Dark Blood-Red)
+    let xVel = 0;
+    let targetX = 0;
+    let colorMix = 0; // 0 = bright light-red blood, 1 = deep arterial dark-red blood
+    let started = false;
+    let tick = 0;
+    const canvases = [];
+
+    function registerSwitch(buttonEl) {
+      if (!buttonEl) return;
+      const canvas = buttonEl.querySelector(".blood-physics-canvas");
+      if (!canvas) return;
+      canvases.push({ button: buttonEl, canvas, ctx: canvas.getContext("2d") });
+
+      // Pointer/touch ripple disturbance when finger brushes the theme button
+      buttonEl.addEventListener(
+        "pointermove",
+        (ev) => {
+          const rect = buttonEl.getBoundingClientRect();
+          if (!rect.width) return;
+          const ratio = Math.max(0, Math.min(0.999, (ev.clientX - rect.left) / rect.width));
+          const idx = Math.floor(ratio * NODE_COUNT);
+          velocities[idx] += (Math.random() - 0.5) * 2.2;
+        },
+        { passive: true }
+      );
+    }
+
+    function splash(toDark, instant) {
+      targetX = toDark ? 1 : 0;
+      if (instant) {
+        xPos = targetX;
+        colorMix = targetX;
+        xVel = 0;
+        heights.fill(0);
+        velocities.fill(0);
+        return;
+      }
+      // Inject directional travelling wave crest + slosh momentum
+      const dir = toDark ? 1 : -1;
+      xVel += dir * 0.075;
+      for (let i = 0; i < NODE_COUNT; i++) {
+        const phase = (i / (NODE_COUNT - 1)) * Math.PI * 2;
+        velocities[i] += Math.sin(phase - dir * 1.1) * 3.6 + dir * (i / NODE_COUNT - 0.5) * 2.8;
+      }
+    }
+
+    function stepPhysics() {
+      tick += 0.048;
+
+      // Horizontal mass-spring-damper surge with wall bounce
+      const xAcc = (targetX - xPos) * 0.095 - xVel * 0.135;
+      xVel += xAcc;
+      xPos += xVel;
+
+      if (xPos < -0.06) {
+        xPos = -0.06;
+        xVel *= -0.45;
+        velocities[0] -= 2.4;
+      } else if (xPos > 1.06) {
+        xPos = 1.06;
+        xVel *= -0.45;
+        velocities[NODE_COUNT - 1] -= 2.4;
+      }
+
+      colorMix += (targetX - colorMix) * 0.11;
+
+      // 1D Hooke's-law spring columns + inertial slosh tilt + ambient capillary ripple
+      for (let i = 0; i < NODE_COUNT; i++) {
+        const norm = i / (NODE_COUNT - 1) - 0.5;
+        const sloshForce = -xAcc * norm * 56.0;
+        const ambient = Math.sin(tick * 1.7 + i * 0.42) * 0.11;
+        const force = -TENSION * heights[i] + sloshForce + ambient - DAMPING * velocities[i];
+        velocities[i] += force;
+        heights[i] += velocities[i];
+      }
+
+      // Neighbor wave propagation passes (creates genuine left <-> right travelling waves)
+      for (let pass = 0; pass < 4; pass++) {
+        for (let i = 0; i < NODE_COUNT; i++) {
+          if (i > 0) {
+            leftDeltas[i] = SPREAD * (heights[i] - heights[i - 1]);
+            velocities[i - 1] += leftDeltas[i];
+          }
+          if (i < NODE_COUNT - 1) {
+            rightDeltas[i] = SPREAD * (heights[i] - heights[i + 1]);
+            velocities[i + 1] += rightDeltas[i];
+          }
+        }
+        for (let i = 0; i < NODE_COUNT; i++) {
+          if (i > 0) heights[i - 1] += leftDeltas[i];
+          if (i < NODE_COUNT - 1) heights[i + 1] += rightDeltas[i];
+        }
+      }
+    }
+
+    function lerp(a, b, t) {
+      return a + (b - a) * t;
+    }
+
+    function mixRgb(c1, c2, t) {
+      const m = Math.max(0, Math.min(1, t));
+      const r = Math.round(lerp(c1[0], c2[0], m));
+      const g = Math.round(lerp(c1[1], c2[1], m));
+      const b = Math.round(lerp(c1[2], c2[2], m));
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+
+    function drawSwitch(entry) {
+      const { button, canvas, ctx } = entry;
+      if (!ctx) return;
+      const w = button.clientWidth;
+      const h = button.clientHeight;
+      if (!w || !h) return;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.round(w * dpr);
+      const targetH = Math.round(h * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+
+      const clampedX = Math.max(0, Math.min(1, xPos));
+      const baseSurfaceY = h * 0.42;
+
+      // 1. Back secondary translucent blood wave across the entire switch
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      for (let i = 0; i < NODE_COUNT; i++) {
+        const px = (i / (NODE_COUNT - 1)) * w;
+        const backWave =
+          Math.sin(tick * 2.1 - i * 0.36) * 2.1 - heights[NODE_COUNT - 1 - i] * 0.55;
+        const py = baseSurfaceY + 2.5 + backWave;
+        ctx.lineTo(px, py);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fillStyle =
+        colorMix < 0.5
+          ? "rgba(251, 113, 133, 0.34)"
+          : "rgba(220, 38, 38, 0.38)";
+      ctx.fill();
+
+      // 2. Primary physical blood wave body (concentrated Left in Light mode, surges Right in Dark mode)
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      for (let i = 0; i < NODE_COUNT; i++) {
+        const u = i / (NODE_COUNT - 1);
+        const px = u * w;
+        // Meniscus envelope: higher pool on the active side, sloping wave tail toward the opposite side
+        const distFromPool = Math.abs(u - clampedX);
+        const poolSlope = Math.max(0, distFromPool - 0.18) * h * 0.62;
+        const py = baseSurfaceY - 2.0 + poolSlope + heights[i] * 0.95;
+        if (i === 0) {
+          ctx.lineTo(px, py);
+        } else {
+          const prevU = (i - 1) / (NODE_COUNT - 1);
+          const prevPx = prevU * w;
+          const prevSlope = Math.max(0, Math.abs(prevU - clampedX) - 0.18) * h * 0.62;
+          const prevPy = baseSurfaceY - 2.0 + prevSlope + heights[i - 1] * 0.95;
+          const midX = (prevPx + px) * 0.5;
+          const midY = (prevPy + py) * 0.5;
+          ctx.quadraticCurveTo(prevPx, prevPy, midX, midY);
+          if (i === NODE_COUNT - 1) {
+            ctx.lineTo(px, py);
+          }
+        }
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      const topCol = mixRgb([251, 113, 133], [185, 28, 28], colorMix);
+      const botCol = mixRgb([225, 29, 72], [88, 7, 19], colorMix);
+      grad.addColorStop(0, topCol);
+      grad.addColorStop(1, botCol);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // 3. Glossy surface meniscus rim line
+      ctx.beginPath();
+      for (let i = 0; i < NODE_COUNT; i++) {
+        const u = i / (NODE_COUNT - 1);
+        const px = u * w;
+        const poolSlope = Math.max(0, Math.abs(u - clampedX) - 0.18) * h * 0.62;
+        const py = baseSurfaceY - 2.0 + poolSlope + heights[i] * 0.95;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle =
+        colorMix < 0.5
+          ? "rgba(255, 241, 242, 0.78)"
+          : "rgba(254, 202, 202, 0.52)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // 4. Buoyant floating droplet knob riding the real physics wave crest!
+      const pad = h * 0.5;
+      const knobX = lerp(pad, w - pad, clampedX);
+      const nodeFloat = Math.max(0, Math.min(NODE_COUNT - 1, (knobX / w) * (NODE_COUNT - 1)));
+      const idx0 = Math.floor(nodeFloat);
+      const idx1 = Math.min(NODE_COUNT - 1, idx0 + 1);
+      const localWave = lerp(heights[idx0], heights[idx1], nodeFloat - idx0);
+      const knobR = Math.max(6.5, h * 0.31);
+      const knobY = Math.max(knobR + 2, Math.min(h - knobR - 2, h * 0.5 + localWave * 0.42));
+
+      ctx.beginPath();
+      ctx.arc(knobX, knobY, knobR, 0, Math.PI * 2);
+      ctx.fillStyle = colorMix < 0.5 ? "#fff5f7" : "#ffe4e6";
+      ctx.shadowColor = "rgba(20, 2, 6, 0.35)";
+      ctx.shadowBlur = 5;
+      ctx.shadowOffsetY = 1.5;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Inner blood core dot inside the buoyant knob
+      ctx.beginPath();
+      ctx.arc(knobX, knobY, knobR * 0.4, 0, Math.PI * 2);
+      ctx.fillStyle = mixRgb([244, 63, 94], [127, 29, 29], colorMix);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function loop() {
+      stepPhysics();
+      for (let i = 0; i < canvases.length; i++) {
+        drawSwitch(canvases[i]);
+      }
+      window.requestAnimationFrame(loop);
+    }
+
+    function start(initialDark) {
+      registerSwitch($("drawer-theme-toggle"));
+      registerSwitch($("header-theme-toggle"));
+      splash(initialDark, true);
+      if (!started) {
+        started = true;
+        window.requestAnimationFrame(loop);
+      }
+    }
+
+    return { start, splash };
+  })();
+
   /* -------------------- Theme Management + Blood-Wave Animation -------------------- */
   function applyTheme(theme, animateWave = false) {
     const chosen = theme === "dark" ? "dark" : "light";
@@ -137,7 +399,6 @@
       if (sweep) {
         if (state.waveTimer) clearTimeout(state.waveTimer);
         sweep.className = "blood-wave-sweep";
-        // Force reflow so consecutive clicks restart the wave sweep cleanly
         void sweep.offsetWidth;
         sweep.classList.add("active", chosen === "dark" ? "to-dark" : "to-light");
         state.waveTimer = setTimeout(() => {
@@ -146,10 +407,11 @@
       }
     }
 
+    wavePhysicsEngine.splash(chosen === "dark", !animateWave);
     document.documentElement.setAttribute("data-theme", chosen);
     localStorage.setItem(STORAGE_THEME, chosen);
     const lbl = $("theme-status-label");
-    if (lbl) lbl.textContent = chosen === "dark" ? "Dark Wave" : "Cream Light";
+    if (lbl) lbl.textContent = chosen === "dark" ? "Blood Dark Red" : "Blood Pink Light";
   }
 
   function toggleBloodWaveTheme() {
@@ -1196,7 +1458,9 @@
 
   /* -------------------- Initial App Bootstrap -------------------- */
   async function init() {
-    applyTheme(localStorage.getItem(STORAGE_THEME) || "light", false);
+    const savedTheme = localStorage.getItem(STORAGE_THEME) || "light";
+    wavePhysicsEngine.start(savedTheme === "dark");
+    applyTheme(savedTheme, false);
     setupLongDragPullToRefresh();
     bindEvents();
 

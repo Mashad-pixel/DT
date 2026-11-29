@@ -60,12 +60,14 @@ def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
 
         css_res = client.get("/static/styles.css")
         assert css_res.status_code == 200
-        assert "--bg: #fbf6ee" in css_res.text
+        assert "--bg: #ffe4e8" in css_res.text
+        assert "--bg: #260509" in css_res.text
         assert "sweep-wave-right" in css_res.text
         assert emoji_pattern.findall(css_res.text) == []
 
         js_res = client.get("/static/app.js")
         assert js_res.status_code == 200
+        assert "wavePhysicsEngine" in js_res.text
         assert "toggleBloodWaveTheme" in js_res.text
         assert "loadDonorDashboard" in js_res.text
         assert emoji_pattern.findall(js_res.text) == []
