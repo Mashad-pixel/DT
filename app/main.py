@@ -149,6 +149,21 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         )
 
     @application.get(
+        "/",
+        tags=["System"],
+        summary="Service welcome and documentation links",
+    )
+    def root(request: Request) -> dict[str, str]:
+        settings: Settings = request.app.state.settings
+        return {
+            "app": settings.app_name,
+            "version": settings.app_version,
+            "status": "online",
+            "docs": "/docs",
+            "health": "/health",
+        }
+
+    @application.get(
         "/health",
         response_model=HealthResponse,
         tags=["System"],
