@@ -113,6 +113,84 @@ def _expire_overdue_requests(db: Session) -> None:
         db.commit()
 
 
+def normalize_india_mobile(raw: str) -> str:
+    """Enforce fixed +91 Indian 10-digit mobile numbers across platform endpoints."""
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if len(digits) != 10:
+        raise ValueError("Enter a valid 10-digit Indian mobile number (+91 is fixed).")
+    return f"+91{digits}"
+
+
+def extract_india_10_digits(phone: str | None) -> str:
+    """Extract the 10-digit Indian subscriber number without +91."""
+    digits = "".join(ch for ch in str(phone or "") if ch.isdigit())
+    if len(digits) >= 10:
+        return digits[-10:]
+    return digits
+
+
+def normalize_binary_gender(raw: str) -> str:
+    """Strictly require male or female gender."""
+    cleaned = str(raw or "").strip().lower()
+    if cleaned not in ("male", "female"):
+        raise ValueError("Gender is required and must be either 'male' or 'female'.")
+    return cleaned
+
+
+def _pick_nearest_suggested_hospital(
+    db: Session,
+    latitude: float,
+    longitude: float,
+) -> Hospital:
+    """Automatically pick the nearest active hospital/blood bank (creating a local verified bank if DB is empty)."""
+    from seed import _get_demo_hash
+
+    hospitals = list(
+        db.scalars(
+            select(Hospital)
+            .join(User, User.id == Hospital.user_id)
+            .where(User.is_active.is_(True))
+        ).all()
+    )
+    if hospitals:
+        hospitals.sort(
+            key=lambda h: (
+                round(haversine_km(latitude, longitude, h.latitude, h.longitude), 2),
+                0 if h.verified else 1,
+            )
+        )
+        return hospitals[0]
+
+    tok = uuid.uuid4().hex[:8]
+    h_user = User(
+        name="Redobin Regional Blood Bank",
+        email=f"autobank.{tok}@redobin.local",
+        phone=f"+9188{uuid.uuid4().int % 100000000:08d}",
+        password_hash=_get_demo_hash(),
+        role=UserRole.HOSPITAL.value,
+        is_active=True,
+    )
+    db.add(h_user)
+    db.flush()
+    hosp = Hospital(
+        user_id=h_user.id,
+        name="Redobin Regional Blood Bank",
+        latitude=round(latitude + 0.008, 5),
+        longitude=round(longitude + 0.008, 5),
+        verified=True,
+        address="Nearest Emergency Trauma & Blood Center",
+        city="India",
+        contact_phone="+919800011223",
+    )
+    db.add(hosp)
+    db.flush()
+    return hosp
+
+
 # ---------------------------------------------------------------------------
 # Request / Response Payloads
 # ---------------------------------------------------------------------------
@@ -126,8 +204,9 @@ class PlatformSignupPayload(BaseModel):
     phone: str
     password: str
     confirm_password: str
-    gender: Optional[str] = None
-    blood_group: Optional[BloodGroup] = None
+    age: int = Field(default=24, ge=1, le=120)
+    gender: str
+    blood_group: BloodGroup
     city: Optional[str] = Field(default=None, max_length=100)
     location_consent: bool = False
     latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
@@ -146,10 +225,12 @@ class PlatformSignupPayload(BaseModel):
     @field_validator("phone")
     @classmethod
     def check_phone(cls, v: str) -> str:
-        cleaned = normalize_phone_number(v)
-        if not cleaned.startswith("+"):
-            cleaned = f"+91{cleaned}" if len(cleaned) == 10 else f"+{cleaned}"
-        return cleaned
+        return normalize_india_mobile(v)
+
+    @field_validator("gender")
+    @classmethod
+    def check_gender(cls, v: str) -> str:
+        return normalize_binary_gender(v)
 
     @field_validator("password")
     @classmethod
@@ -188,8 +269,9 @@ class UserProfileUpdatePayload(BaseModel):
 
     name: str
     phone: str
-    gender: Optional[str] = Field(default=None, max_length=20)
-    blood_group: Optional[BloodGroup] = None
+    age: int = Field(default=24, ge=1, le=120)
+    gender: str
+    blood_group: BloodGroup
     city: Optional[str] = Field(default=None, max_length=100)
     location_consent: bool = False
     latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
@@ -203,42 +285,46 @@ class UserProfileUpdatePayload(BaseModel):
     @field_validator("phone")
     @classmethod
     def check_phone(cls, v: str) -> str:
-        cleaned = normalize_phone_number(v)
-        if not cleaned.startswith("+"):
-            cleaned = f"+91{cleaned}" if len(cleaned) == 10 else f"+{cleaned}"
-        return cleaned
+        return normalize_india_mobile(v)
+
+    @field_validator("gender")
+    @classmethod
+    def check_gender(cls, v: str) -> str:
+        return normalize_binary_gender(v)
 
 
 class DetailedEmergencyRequestPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    patient_name: str
-    patient_age: int = Field(ge=0, le=120)
-    patient_gender: str = Field(min_length=1, max_length=20)
-    blood_group: BloodGroup
     units_needed: int = Field(ge=1, le=50)
-    hospital_id: Optional[int] = None
-    manual_hospital_name: Optional[str] = Field(default=None, max_length=200)
-    hospital_location: str = Field(min_length=2, max_length=300)
-    contact_phone: str
-    emergency_description: str = Field(min_length=3, max_length=1000)
-    required_at: datetime
-    urgency: RequestUrgency = RequestUrgency.CRITICAL
     latitude: float = Field(ge=-90.0, le=90.0, allow_inf_nan=False)
     longitude: float = Field(ge=-180.0, le=180.0, allow_inf_nan=False)
+    patient_name: Optional[str] = None
+    patient_age: Optional[int] = Field(default=None, ge=0, le=120)
+    patient_gender: Optional[str] = Field(default=None, max_length=20)
+    blood_group: Optional[BloodGroup] = None
+    hospital_id: Optional[int] = None
+    manual_hospital_name: Optional[str] = Field(default=None, max_length=200)
+    hospital_location: Optional[str] = Field(default=None, max_length=300)
+    contact_phone: Optional[str] = None
+    emergency_description: Optional[str] = Field(default=None, max_length=1000)
+    required_at: Optional[datetime] = None
+    urgency: RequestUrgency = RequestUrgency.CRITICAL
 
     @field_validator("patient_name")
     @classmethod
-    def check_pname(cls, v: str) -> str:
-        return normalize_full_name(v)
+    def check_pname(cls, v: Optional[str]) -> Optional[str]:
+        return normalize_full_name(v) if v is not None else None
+
+    @field_validator("patient_gender")
+    @classmethod
+    def check_pgender(cls, v: Optional[str]) -> Optional[str]:
+        return normalize_binary_gender(v) if v is not None else None
 
     @field_validator("contact_phone")
     @classmethod
-    def check_cphone(cls, v: str) -> str:
-        cleaned = normalize_phone_number(v)
-        if not cleaned.startswith("+"):
-            cleaned = f"+91{cleaned}" if len(cleaned) == 10 else f"+{cleaned}"
-        return cleaned
+    def check_cphone(cls, v: Optional[str]) -> Optional[str]:
+        return normalize_india_mobile(v) if v is not None else None
 
 
 class TrackingStageUpdatePayload(BaseModel):
@@ -258,12 +344,12 @@ class TrackingStageUpdatePayload(BaseModel):
 class DonorSectionRegisterPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    full_name: str
-    age: int = Field(ge=18, le=65)
-    blood_group: BloodGroup
-    gender: Optional[str] = Field(default="male", max_length=20)
-    phone: str
-    city: str = Field(min_length=2, max_length=100)
+    full_name: Optional[str] = None
+    age: Optional[int] = Field(default=None, ge=18, le=65)
+    blood_group: Optional[BloodGroup] = None
+    gender: Optional[str] = Field(default=None, max_length=20)
+    phone: Optional[str] = None
+    city: Optional[str] = Field(default=None, max_length=100)
     latitude: float = Field(ge=-90.0, le=90.0, allow_inf_nan=False)
     longitude: float = Field(ge=-180.0, le=180.0, allow_inf_nan=False)
     last_donation_date: Optional[date] = None
@@ -272,16 +358,18 @@ class DonorSectionRegisterPayload(BaseModel):
 
     @field_validator("full_name")
     @classmethod
-    def check_dname(cls, v: str) -> str:
-        return normalize_full_name(v)
+    def check_dname(cls, v: Optional[str]) -> Optional[str]:
+        return normalize_full_name(v) if v is not None else None
+
+    @field_validator("gender")
+    @classmethod
+    def check_dgender(cls, v: Optional[str]) -> Optional[str]:
+        return normalize_binary_gender(v) if v is not None else None
 
     @field_validator("phone")
     @classmethod
-    def check_dphone(cls, v: str) -> str:
-        cleaned = normalize_phone_number(v)
-        if not cleaned.startswith("+"):
-            cleaned = f"+91{cleaned}" if len(cleaned) == 10 else f"+{cleaned}"
-        return cleaned
+    def check_dphone(cls, v: Optional[str]) -> Optional[str]:
+        return normalize_india_mobile(v) if v is not None else None
 
 
 class WhatsAppContactPayload(BaseModel):
@@ -331,9 +419,10 @@ def signup_platform_user(
         password_hash=hash_password(payload.password),
         role=UserRole.DONOR.value,
         is_active=True,
-        gender=payload.gender.strip().lower() if payload.gender else None,
-        blood_group=payload.blood_group.value if payload.blood_group else None,
-        city=payload.city.strip() if payload.city else None,
+        age=payload.age,
+        gender=payload.gender,
+        blood_group=payload.blood_group.value,
+        city=payload.city.strip() if payload.city else "India",
         location_consent=payload.location_consent,
         latitude=payload.latitude if payload.location_consent else None,
         longitude=payload.longitude if payload.location_consent else None,
@@ -364,7 +453,9 @@ def signup_platform_user(
             "name": user.name,
             "email": user.email,
             "phone": user.phone,
+            "phone_digits": extract_india_10_digits(user.phone),
             "role": user.role,
+            "age": user.age,
             "gender": user.gender,
             "blood_group": user.blood_group,
             "city": user.city,
@@ -468,15 +559,24 @@ def get_my_full_profile(
     db: Session = Depends(get_request_db),
 ) -> dict[str, object]:
     donor = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
+    resolved_age = current_user.age or (age_on(donor.dob, date.today()) if donor else 24)
+    resolved_gender = (
+        current_user.gender
+        if current_user.gender in ("male", "female")
+        else (donor.sex if donor and donor.sex in ("male", "female") else "male")
+    )
+    resolved_bg = current_user.blood_group or (donor.blood_group if donor else "O+")
     return {
         "id": current_user.id,
         "name": current_user.name,
         "email": current_user.email,
         "phone": current_user.phone,
+        "phone_digits": extract_india_10_digits(current_user.phone),
         "role": current_user.role,
-        "gender": current_user.gender,
-        "blood_group": current_user.blood_group or (donor.blood_group if donor else None),
-        "city": current_user.city or (donor.city if donor else None),
+        "age": resolved_age,
+        "gender": resolved_gender,
+        "blood_group": resolved_bg,
+        "city": current_user.city or (donor.city if donor else "India"),
         "location_consent": current_user.location_consent,
         "latitude": current_user.latitude,
         "longitude": current_user.longitude,
@@ -505,11 +605,10 @@ def update_my_full_profile(
 
     current_user.name = payload.name
     current_user.phone = payload.phone
-    current_user.gender = payload.gender.strip().lower() if payload.gender else None
-    current_user.blood_group = (
-        payload.blood_group.value if payload.blood_group else current_user.blood_group
-    )
-    current_user.city = payload.city.strip() if payload.city else None
+    current_user.age = payload.age
+    current_user.gender = payload.gender
+    current_user.blood_group = payload.blood_group.value
+    current_user.city = payload.city.strip() if payload.city else "India"
     current_user.location_consent = payload.location_consent
     if payload.location_consent and payload.latitude is not None and payload.longitude is not None:
         current_user.latitude = payload.latitude
@@ -517,8 +616,11 @@ def update_my_full_profile(
 
     donor = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
     if donor is not None:
-        if payload.blood_group is not None:
-            donor.blood_group = payload.blood_group.value
+        donor.blood_group = payload.blood_group.value
+        donor.sex = payload.gender
+        if 18 <= payload.age <= 65:
+            today = date.today()
+            donor.dob = date(today.year - payload.age, today.month, min(today.day, 28))
         if payload.city:
             donor.city = payload.city.strip()
         if payload.location_consent and payload.latitude is not None and payload.longitude is not None:
@@ -679,16 +781,43 @@ def submit_detailed_emergency_request(
     from seed import _get_demo_hash
 
     _expire_overdue_requests(db)
+    donor_self = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
+
+    resolved_name = payload.patient_name or current_user.name
+    resolved_age = (
+        payload.patient_age
+        if payload.patient_age is not None
+        else (current_user.age or (age_on(donor_self.dob, date.today()) if donor_self else 24))
+    )
+    resolved_gender = (
+        payload.patient_gender
+        if payload.patient_gender in ("male", "female")
+        else (
+            current_user.gender
+            if current_user.gender in ("male", "female")
+            else (donor_self.sex if donor_self else "male")
+        )
+    )
+    resolved_bg = (
+        payload.blood_group.value
+        if payload.blood_group is not None
+        else (current_user.blood_group or (donor_self.blood_group if donor_self else "O+"))
+    )
+    resolved_phone = payload.contact_phone or normalize_india_mobile(current_user.phone)
+    resolved_required_at = (
+        ensure_utc(payload.required_at)
+        if payload.required_at is not None
+        else datetime.now(timezone.utc) + timedelta(hours=6)
+    )
+
     hosp: Hospital | None = None
     manual_name: str | None = None
 
     if payload.hospital_id is not None:
         hosp = db.get(Hospital, payload.hospital_id)
 
-    if hosp is None:
-        cleaned_manual = normalize_hospital_name(
-            payload.manual_hospital_name or "Emergency Care Facility"
-        )
+    if hosp is None and payload.manual_hospital_name:
+        cleaned_manual = normalize_hospital_name(payload.manual_hospital_name)
         manual_name = cleaned_manual
         existing = db.scalar(select(Hospital).where(Hospital.name == cleaned_manual))
         if existing is not None:
@@ -711,25 +840,45 @@ def submit_detailed_emergency_request(
                 latitude=payload.latitude,
                 longitude=payload.longitude,
                 verified=False,
-                address=payload.hospital_location.strip(),
-                contact_phone=payload.contact_phone,
+                address=(payload.hospital_location or cleaned_manual).strip(),
+                contact_phone=resolved_phone,
             )
             db.add(hosp)
             db.flush()
 
+    if hosp is None:
+        hosp = _pick_nearest_suggested_hospital(db, payload.latitude, payload.longitude)
+
     req_code = f"REQ-{date.today().year}-{secrets.randbelow(9000) + 1000}"
     hosp_label = manual_name or hosp.name
+    hosp_loc = (
+        payload.hospital_location.strip()
+        if payload.hospital_location and payload.hospital_location.strip()
+        else (hosp.address or f"{hosp.name}, {hosp.city or 'India'}")
+    )
+    gender_title = "Female" if resolved_gender == "female" else "Male"
+
+    auto_description = (
+        f"{resolved_name} ({resolved_age} yrs, {gender_title}) urgently requires "
+        f"{payload.units_needed} pack(s) of {resolved_bg} blood at {hosp_label}."
+    )
+    resolved_description = (
+        payload.emergency_description.strip()
+        if payload.emergency_description and payload.emergency_description.strip()
+        else auto_description
+    )
 
     formatted_summary = (
         "URGENT BLOOD REQUIREMENT\n\n"
-        f"Patient: {payload.patient_name}\n"
-        f"Age: {payload.patient_age}\n"
-        f"Gender: {payload.patient_gender}\n"
-        f"Blood Group: {payload.blood_group.value}\n"
-        f"Units Required: {payload.units_needed}\n"
-        f"Hospital: {hosp_label}\n"
-        f"Location: {payload.hospital_location.strip()}\n"
-        f"Contact: {payload.contact_phone}\n\n"
+        f"Patient: {resolved_name}\n"
+        f"Age: {resolved_age}\n"
+        f"Gender: {gender_title}\n"
+        f"Blood Group: {resolved_bg}\n"
+        f"Packs Required: {payload.units_needed}\n"
+        f"Suggested Hospital: {hosp_label}\n"
+        f"Location: {hosp_loc}\n"
+        f"Contact: {resolved_phone}\n\n"
+        f"{auto_description}\n"
         "Please contact the requester if you can help."
     )
 
@@ -737,10 +886,10 @@ def submit_detailed_emergency_request(
         hospital_id=hosp.id,
         requester_user_id=current_user.id,
         request_code=req_code,
-        patient_name=payload.patient_name,
-        patient_age=payload.patient_age,
-        patient_sex=payload.patient_gender.strip().lower()[:10],
-        blood_group=payload.blood_group.value,
+        patient_name=resolved_name,
+        patient_age=resolved_age,
+        patient_sex=resolved_gender,
+        blood_group=resolved_bg,
         units_needed=payload.units_needed,
         units_fulfilled=0,
         urgency=payload.urgency.value,
@@ -749,11 +898,11 @@ def submit_detailed_emergency_request(
         longitude=payload.longitude,
         status=RequestStatus.OPEN.value,
         hospital_name_manual=hosp_label,
-        hospital_address=payload.hospital_location.strip(),
-        contact_phone=payload.contact_phone,
-        emergency_description=payload.emergency_description.strip(),
+        hospital_address=hosp_loc,
+        contact_phone=resolved_phone,
+        emergency_description=resolved_description,
         message_text=formatted_summary[:500],
-        required_at=ensure_utc(payload.required_at),
+        required_at=resolved_required_at,
         tracking_stage="Finding Donors",
     )
     db.add(req)
@@ -761,7 +910,7 @@ def submit_detailed_emergency_request(
 
     # Notify consenting, compatible, available, eligible nearby donors (within 20 km alert zone)
     today = date.today()
-    allowed_groups = set(compatible_donor_groups(payload.blood_group.value))
+    allowed_groups = set(compatible_donor_groups(resolved_bg))
     candidate_donors = list(
         db.scalars(
             select(DonorProfile)
@@ -806,10 +955,10 @@ def submit_detailed_emergency_request(
             UserNotification(
                 user_id=donor.user_id,
                 request_id=req.id,
-                title=f"Urgent {payload.blood_group.value} Blood Needed ({round(dist, 1)} km)",
+                title=f"Urgent {resolved_bg} Blood Needed ({round(dist, 1)} km)",
                 message=(
-                    f"{hosp_label} requires {payload.units_needed} unit(s) of "
-                    f"{payload.blood_group.value} blood for patient {payload.patient_name}."
+                    f"{hosp_label} requires {payload.units_needed} pack(s) of "
+                    f"{resolved_bg} blood for {resolved_name} ({resolved_age} yrs, {gender_title})."
                 ),
             )
         )
@@ -821,9 +970,16 @@ def submit_detailed_emergency_request(
     return {
         "request": _serialize_request_card(req),
         "summary_text": formatted_summary,
+        "auto_description": auto_description,
+        "suggested_hospital": {
+            "id": hosp.id,
+            "name": hosp_label,
+            "address": hosp_loc,
+            "verified": bool(hosp.verified),
+        },
         "notified_donors_count": notified_count,
         "confirmation_message": (
-            f"Emergency Request {req_code} created successfully. "
+            f"Emergency Request {req_code} created at {hosp_label}. "
             f"Alerted {notified_count} consenting compatible donor(s) in-app."
         ),
     }
@@ -1079,9 +1235,35 @@ def register_or_update_donor_section(
             detail="Only donor accounts can register a donor profile.",
         )
 
+    donor = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
+    today = date.today()
+
+    resolved_name = payload.full_name or current_user.name
+    resolved_phone = payload.phone or normalize_india_mobile(current_user.phone)
+    resolved_city = (payload.city or current_user.city or (donor.city if donor else "India")).strip()
+    resolved_bg = (
+        payload.blood_group.value
+        if payload.blood_group is not None
+        else (current_user.blood_group or (donor.blood_group if donor else "O+"))
+    )
+    resolved_gender = (
+        payload.gender
+        if payload.gender in ("male", "female")
+        else (
+            current_user.gender
+            if current_user.gender in ("male", "female")
+            else (donor.sex if donor else "male")
+        )
+    )
+    resolved_age = (
+        payload.age
+        if payload.age is not None
+        else max(18, min(65, current_user.age or (age_on(donor.dob, today) if donor else 25)))
+    )
+
     phone_conflict = db.scalar(
         select(User.id).where(
-            User.phone == payload.phone,
+            User.phone == resolved_phone,
             User.id != current_user.id,
         )
     )
@@ -1091,31 +1273,28 @@ def register_or_update_donor_section(
             detail="Another account is already using this phone number.",
         )
 
-    current_user.name = payload.full_name
-    current_user.phone = payload.phone
-    current_user.city = payload.city.strip()
-    current_user.blood_group = payload.blood_group.value
-    if payload.gender:
-        current_user.gender = payload.gender.strip().lower()
+    current_user.name = resolved_name
+    current_user.phone = resolved_phone
+    current_user.city = resolved_city
+    current_user.blood_group = resolved_bg
+    current_user.gender = resolved_gender
+    current_user.age = resolved_age
 
-    sex_norm = "female" if (payload.gender and payload.gender.strip().lower().startswith("f")) else "male"
-    today = date.today()
-    approx_dob = date(today.year - payload.age, today.month, min(today.day, 28))
+    approx_dob = date(today.year - resolved_age, today.month, min(today.day, 28))
 
-    donor = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
     if donor is None:
         donor = DonorProfile(user_id=current_user.id)
         db.add(donor)
 
-    donor.blood_group = payload.blood_group.value
-    donor.sex = sex_norm
+    donor.blood_group = resolved_bg
+    donor.sex = resolved_gender
     donor.dob = approx_dob
     donor.weight_kg = max(donor.weight_kg or 62.0, 55.0)
     donor.latitude = payload.latitude
     donor.longitude = payload.longitude
     donor.last_donation_date = payload.last_donation_date
     donor.available = payload.available
-    donor.city = payload.city.strip()
+    donor.city = resolved_city
     donor.contact_consent = payload.contact_consent
 
     db.commit()
@@ -1309,6 +1488,27 @@ def donor_respond_to_emergency(
 # ---------------------------------------------------------------------------
 
 
+@router.get("/suggest-hospital", status_code=status.HTTP_200_OK)
+def suggest_nearest_hospital(
+    latitude: float = Query(12.9716, ge=-90.0, le=90.0),
+    longitude: float = Query(77.5946, ge=-180.0, le=180.0),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    """Automatically suggest the nearest hospital or blood bank for the user."""
+    _pick_nearest_suggested_hospital(db, latitude, longitude)
+    db.commit()
+    ranked = search_hospitals_and_blood_banks(
+        q=None,
+        latitude=latitude,
+        longitude=longitude,
+        db=db,
+    )
+    return {
+        "suggested": ranked[0] if ranked else None,
+        "alternatives": ranked[:6],
+    }
+
+
 @router.get("/hospitals", status_code=status.HTTP_200_OK)
 def search_hospitals_and_blood_banks(
     q: Optional[str] = Query(default=None, max_length=120),
@@ -1352,7 +1552,7 @@ def search_hospitals_and_blood_banks(
             }
         )
 
-    results.sort(key=lambda item: (0 if item["verified"] else 1, item["distance_km"]))
+    results.sort(key=lambda item: (item["distance_km"], 0 if item["verified"] else 1))
     return results
 
 

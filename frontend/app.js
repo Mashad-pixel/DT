@@ -2,13 +2,13 @@
    Redobin — Emergency Blood Donor Finder & Voluntary Donation Platform
    Modular Vanilla JavaScript Controller (Zero Frameworks, Zero Emojis)
    Features:
-   - Interactive Draggable + Shallow-Water Wave-Physics Theme Switch
-   - Long-Drag Elastic Pull-to-Refresh
-   - Real Argon2id + JWT Session Auth, Forgot/Reset Password & Profile Editor
-   - Live SQLite Dashboard Statistics & Active Emergency Feed
-   - 10-Field Emergency Blood Request Form, 7km Bank Check & 6-Stage Tracker
-   - 5km / 10km / 20km Privacy-Safe Donor Finder, Leaflet Map & WhatsApp Chat
-   - Donor Registration, Donor Dashboard, Verified History & Achievement Badges
+   - Fixed +91 10-Digit India Mobile Normalization
+   - Persistent Laptop Storage (SQLite + 24h+ Post-Close localStorage & IndexedDB Cache)
+   - Required Binary Gender (Male / Female Only) & Saved Login Identity (Never Asked Again)
+   - Auto-Suggested Nearest Hospital / Blood Bank & Auto-Generated Emergency Summary
+   - Subtle Custom Rolling Stepper & Count Animations
+   - SVG Blood-Sack Refill Authentication Loading Meter (0% -> 100% Full)
+   - Interactive Draggable + Shallow-Water Wave-Physics Theme Switch (#d02f3c <-> #260509)
    ========================================================================== */
 
 (function () {
@@ -17,6 +17,12 @@
   const TOKEN_STORAGE_KEY = "redobin_token";
   const THEME_STORAGE_KEY = "redobin_theme";
   const ACTIVE_SESSION_REQ_KEY = "redobin_active_req_id";
+  const LAPTOP_CACHE_KEY = "redobin_laptop_cache_24h_v2";
+  // 36-hour cache window renewed on tab close/hide guarantees >= 24 hours after closing
+  const CACHE_TTL_MS = 36 * 60 * 60 * 1000;
+
+  const IDB_NAME = "RedobinLaptopStore";
+  const IDB_STORE = "app_cache";
 
   const TRACKING_STAGE_ORDER = [
     "Request Submitted",
@@ -34,7 +40,10 @@
   ];
 
   const state = {
-    token: localStorage.getItem(TOKEN_STORAGE_KEY) || sessionStorage.getItem(TOKEN_STORAGE_KEY) || null,
+    token:
+      localStorage.getItem(TOKEN_STORAGE_KEY) ||
+      sessionStorage.getItem(TOKEN_STORAGE_KEY) ||
+      null,
     rememberSession: true,
     user: null,
     currentView: "home",
@@ -44,9 +53,13 @@
       granted: false,
     },
     hospitalsCache: [],
+    suggestedHospitals: [],
+    suggestedIndex: 0,
     selectedRadiusKm: 5,
     activeEmergencyContext: null,
     donorDashboardCache: null,
+    dashboardSnapshot: null,
+    myRequestsSnapshot: null,
     leafletMap: null,
     leafletLayerGroup: null,
     rotatingTimer: null,
@@ -55,7 +68,7 @@
   };
 
   /* ------------------------------------------------------------------------
-     1. DOM Helpers & Toast Notifications
+     1. DOM, Formatting, +91 Phone Helpers & Subtle Count Animations
      ------------------------------------------------------------------------ */
   function $(id) {
     return document.getElementById(id);
@@ -81,7 +94,48 @@
       if (item.parentNode) {
         item.parentNode.removeChild(item);
       }
-    }, 4200);
+    }, 4000);
+  }
+
+  function sanitizeIndia10Digits(raw) {
+    let digits = String(raw || "").replace(/\D+/g, "");
+    if (digits.length === 12 && digits.indexOf("91") === 0) {
+      digits = digits.slice(2);
+    } else if (digits.length === 11 && digits.indexOf("0") === 0) {
+      digits = digits.slice(1);
+    }
+    if (digits.length > 10) {
+      digits = digits.slice(-10);
+    }
+    return digits;
+  }
+
+  function formatIndiaMobileWithPrefix(raw) {
+    const ten = sanitizeIndia10Digits(raw);
+    return ten.length === 10 ? "+91" + ten : "";
+  }
+
+  function bindIndiaMobileInput(inputEl) {
+    if (!inputEl) return;
+    inputEl.addEventListener("input", function () {
+      const cleaned = sanitizeIndia10Digits(inputEl.value);
+      if (inputEl.value !== cleaned) {
+        inputEl.value = cleaned;
+      }
+    });
+  }
+
+  function getCheckedRadioValue(groupName, fallback) {
+    const checked = document.querySelector('input[name="' + groupName + '"]:checked');
+    return checked ? checked.value : fallback || "male";
+  }
+
+  function setCheckedRadioValue(groupName, value) {
+    const norm = value === "female" ? "female" : "male";
+    const radios = document.querySelectorAll('input[name="' + groupName + '"]');
+    for (let i = 0; i < radios.length; i++) {
+      radios[i].checked = radios[i].value === norm;
+    }
   }
 
   function formatDateShort(isoStr) {
@@ -107,26 +161,341 @@
     });
   }
 
-  function defaultRequiredAtLocalValue() {
-    const future = new Date(Date.now() + 6 * 3600 * 1000);
-    const pad = function (n) {
-      return String(n).padStart(2, "0");
-    };
-    return (
-      future.getFullYear() +
-      "-" +
-      pad(future.getMonth() + 1) +
-      "-" +
-      pad(future.getDate()) +
-      "T" +
-      pad(future.getHours()) +
-      ":" +
-      pad(future.getMinutes())
-    );
+  // Subtle custom count-up / count-down animation for dashboard & stat numbers
+  const activeCountRafs = new WeakMap();
+  function animateStatCounter(el, targetVal) {
+    if (!el) return;
+    const end = Math.max(0, Math.round(Number(targetVal) || 0));
+    const start = Math.max(0, parseInt(el.textContent, 10) || 0);
+    if (start === end) {
+      el.textContent = String(end);
+      return;
+    }
+    const prevRaf = activeCountRafs.get(el);
+    if (prevRaf) cancelAnimationFrame(prevRaf);
+
+    const duration = 420;
+    const t0 = performance.now();
+    function tick(now) {
+      const p = Math.min(1, (now - t0) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const cur = Math.round(start + (end - start) * eased);
+      el.textContent = String(cur);
+      if (p < 1) {
+        activeCountRafs.set(el, requestAnimationFrame(tick));
+      } else {
+        el.textContent = String(end);
+        activeCountRafs.delete(el);
+      }
+    }
+    activeCountRafs.set(el, requestAnimationFrame(tick));
+  }
+
+  // Subtle custom vertical rolling digit stepper for Age & Blood Packs
+  function setStepperValue(hiddenId, displayId, nextValue, direction) {
+    const hidden = $(hiddenId);
+    const display = $(displayId);
+    if (!hidden || !display) return;
+    hidden.value = String(nextValue);
+    display.textContent = String(nextValue);
+    if (direction) {
+      display.classList.remove("roll-up", "roll-down");
+      void display.offsetWidth;
+      display.classList.add(direction > 0 ? "roll-up" : "roll-down");
+    }
+  }
+
+  function bindAnimatedStepper(cfg) {
+    const decBtn = $(cfg.decId);
+    const incBtn = $(cfg.incId);
+    const hidden = $(cfg.hiddenId);
+    if (!decBtn || !incBtn || !hidden) return;
+
+    function stepBy(delta) {
+      const cur = parseInt(hidden.value, 10) || cfg.defaultVal;
+      const next = Math.max(cfg.min, Math.min(cfg.max, cur + delta));
+      if (next === cur) return;
+      setStepperValue(cfg.hiddenId, cfg.displayId, next, delta);
+      if (typeof cfg.onChange === "function") {
+        cfg.onChange(next);
+      }
+    }
+
+    decBtn.addEventListener("click", function () {
+      stepBy(-1);
+    });
+    incBtn.addEventListener("click", function () {
+      stepBy(1);
+    });
   }
 
   /* ------------------------------------------------------------------------
-     2. Authenticated Fetch Wrapper (Zero Sensitive Data in localStorage)
+     2. 24-Hour+ Laptop Persistent Cache (localStorage + IndexedDB Mirror)
+     ------------------------------------------------------------------------ */
+  function writeIdbSnapshot(record) {
+    if (typeof indexedDB === "undefined") return;
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = function () {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = function () {
+        const db = req.result;
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put(record, LAPTOP_CACHE_KEY);
+      };
+    } catch (_e) {
+      /* fallback to localStorage */
+    }
+  }
+
+  function readIdbSnapshot() {
+    return new Promise(function (resolve) {
+      if (typeof indexedDB === "undefined") {
+        resolve(null);
+        return;
+      }
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = function () {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = function () {
+          const db = req.result;
+          const tx = db.transaction(IDB_STORE, "readonly");
+          const getReq = tx.objectStore(IDB_STORE).get(LAPTOP_CACHE_KEY);
+          getReq.onsuccess = function () {
+            resolve(getReq.result || null);
+          };
+          getReq.onerror = function () {
+            resolve(null);
+          };
+        };
+        req.onerror = function () {
+          resolve(null);
+        };
+      } catch (_e) {
+        resolve(null);
+      }
+    });
+  }
+
+  function clearIdbSnapshot() {
+    if (typeof indexedDB === "undefined") return;
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onsuccess = function () {
+        const db = req.result;
+        if (db.objectStoreNames.contains(IDB_STORE)) {
+          const tx = db.transaction(IDB_STORE, "readwrite");
+          tx.objectStore(IDB_STORE).delete(LAPTOP_CACHE_KEY);
+        }
+      };
+    } catch (_e) {
+      /* ignore */
+    }
+  }
+
+  function persistLaptopCache() {
+    if (!state.token || !state.rememberSession) return;
+    const now = Date.now();
+    const snapshot = {
+      savedAt: now,
+      expiresAt: now + CACHE_TTL_MS,
+      coords: state.coords,
+      user: state.user
+        ? {
+            id: state.user.id,
+            name: state.user.name,
+            email: state.user.email,
+            phone: state.user.phone,
+            phone_digits: state.user.phone_digits,
+            role: state.user.role,
+            age: state.user.age,
+            gender: state.user.gender,
+            blood_group: state.user.blood_group,
+            city: state.user.city,
+            location_consent: state.user.location_consent,
+            latitude: state.user.latitude,
+            longitude: state.user.longitude,
+            has_donor_profile: state.user.has_donor_profile,
+          }
+        : null,
+      dashboardSnapshot: state.dashboardSnapshot,
+      suggestedHospitals: state.suggestedHospitals,
+      myRequestsSnapshot: state.myRequestsSnapshot,
+      donorDashboardCache: state.donorDashboardCache,
+    };
+    try {
+      localStorage.setItem(LAPTOP_CACHE_KEY, JSON.stringify(snapshot));
+    } catch (_e) {
+      /* storage quota fallback */
+    }
+    writeIdbSnapshot(snapshot);
+  }
+
+  async function hydrateFromLaptopCache() {
+    let parsed = null;
+    try {
+      const raw = localStorage.getItem(LAPTOP_CACHE_KEY);
+      if (raw) parsed = JSON.parse(raw);
+    } catch (_e) {
+      parsed = null;
+    }
+    if (!parsed) {
+      parsed = await readIdbSnapshot();
+    }
+    if (!parsed || !parsed.expiresAt || Date.now() > parsed.expiresAt) {
+      localStorage.removeItem(LAPTOP_CACHE_KEY);
+      clearIdbSnapshot();
+      return false;
+    }
+    if (parsed.coords && typeof parsed.coords.latitude === "number") {
+      state.coords = Object.assign({}, state.coords, parsed.coords);
+    }
+    if (parsed.user && state.token) {
+      state.user = parsed.user;
+    }
+    if (parsed.dashboardSnapshot) state.dashboardSnapshot = parsed.dashboardSnapshot;
+    if (Array.isArray(parsed.suggestedHospitals)) {
+      state.suggestedHospitals = parsed.suggestedHospitals;
+    }
+    if (Array.isArray(parsed.myRequestsSnapshot)) {
+      state.myRequestsSnapshot = parsed.myRequestsSnapshot;
+    }
+    if (parsed.donorDashboardCache) state.donorDashboardCache = parsed.donorDashboardCache;
+    return Boolean(state.user && state.token);
+  }
+
+  function bindCacheLifecycleHooks() {
+    // Stamp fresh >=24h expiry whenever user hides/closes tab or window
+    window.addEventListener("pagehide", persistLaptopCache);
+    window.addEventListener("beforeunload", persistLaptopCache);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") {
+        persistLaptopCache();
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     3. SVG Blood-Sack Refill Authentication Loading Meter (Zero Emojis)
+     ------------------------------------------------------------------------ */
+  const sackMeterState = {
+    running: false,
+    progress: 0,
+    phase: 0,
+    rafId: null,
+  };
+
+  function renderBloodSackProgress(pct, statusText) {
+    const clamped = Math.max(0, Math.min(100, pct));
+    const wavePath = $("sack-liquid-wave");
+    const pctText = $("sack-pct-text");
+    const etaText = $("sack-eta-text");
+    const barFill = $("sack-progress-fill");
+
+    if (pctText) pctText.textContent = Math.round(clamped) + "%";
+    if (barFill) barFill.style.width = clamped.toFixed(1) + "%";
+    if (etaText && statusText) etaText.textContent = statusText;
+
+    if (wavePath) {
+      // Chamber spans y=28 (top, 100%) to y=126 (bottom, 0%) -> height = 98
+      const topY = 126 - (clamped / 100) * 98;
+      const amp = clamped >= 99.5 || clamped <= 0.5 ? 0 : 2.6;
+      const w1 = Math.sin(sackMeterState.phase) * amp;
+      const w2 = Math.cos(sackMeterState.phase + 1.4) * amp;
+      const d =
+        "M16," +
+        (topY + w1).toFixed(2) +
+        " C38," +
+        (topY - w2).toFixed(2) +
+        " 72," +
+        (topY + w2).toFixed(2) +
+        " 94," +
+        (topY - w1).toFixed(2) +
+        " L94,132 L16,132 Z";
+      wavePath.setAttribute("d", d);
+    }
+  }
+
+  async function runWithBloodSackLoader(actionLabel, asyncOperation) {
+    const loaderBox = $("auth-blood-sack-loader");
+    if (!loaderBox) {
+      return asyncOperation();
+    }
+
+    loaderBox.classList.remove("hidden");
+    sackMeterState.running = true;
+    sackMeterState.progress = 0;
+    const startTs = performance.now();
+    const estTotalMs = 1150;
+
+    function animateInFlight(now) {
+      if (!sackMeterState.running) return;
+      sackMeterState.phase += 0.16;
+      const elapsed = now - startTs;
+      // Smoothly approach 88% while awaiting backend response
+      const target = 88 * (1 - Math.exp(-elapsed / 520));
+      sackMeterState.progress = Math.max(sackMeterState.progress, target);
+      const remainSec = Math.max(0.2, (estTotalMs - elapsed) / 1000);
+      renderBloodSackProgress(
+        sackMeterState.progress,
+        actionLabel + " (~" + remainSec.toFixed(1) + "s remaining)"
+      );
+      sackMeterState.rafId = requestAnimationFrame(animateInFlight);
+    }
+
+    renderBloodSackProgress(2, actionLabel + " (~1.2s remaining)");
+    sackMeterState.rafId = requestAnimationFrame(animateInFlight);
+
+    try {
+      const result = await asyncOperation();
+      sackMeterState.running = false;
+      if (sackMeterState.rafId) cancelAnimationFrame(sackMeterState.rafId);
+
+      // Smoothly fill the blood sack from current level to 100% Full
+      await new Promise(function (resolve) {
+        const fromPct = sackMeterState.progress;
+        const fillStart = performance.now();
+        const fillDuration = 320;
+        function finishFill(now) {
+          sackMeterState.phase += 0.18;
+          const t = Math.min(1, (now - fillStart) / fillDuration);
+          const cur = fromPct + (100 - fromPct) * (1 - Math.pow(1 - t, 2));
+          renderBloodSackProgress(
+            cur,
+            cur >= 99.5
+              ? "Blood sack 100% full — Authentication complete"
+              : "Completing blood sack refill..."
+          );
+          if (t < 1) {
+            requestAnimationFrame(finishFill);
+          } else {
+            setTimeout(resolve, 220);
+          }
+        }
+        requestAnimationFrame(finishFill);
+      });
+
+      loaderBox.classList.add("hidden");
+      return result;
+    } catch (err) {
+      sackMeterState.running = false;
+      if (sackMeterState.rafId) cancelAnimationFrame(sackMeterState.rafId);
+      loaderBox.classList.add("hidden");
+      throw err;
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     4. Authenticated Fetch Wrapper
      ------------------------------------------------------------------------ */
   function saveAuthToken(token, remember) {
     state.token = token;
@@ -146,8 +515,11 @@
     state.token = null;
     state.user = null;
     state.donorDashboardCache = null;
+    state.myRequestsSnapshot = null;
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(LAPTOP_CACHE_KEY);
+    clearIdbSnapshot();
     syncAuthVisibility();
   }
 
@@ -193,8 +565,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     3. Interactive DRAGGABLE + Wave-Physics Theme Switch
-        (Left = Light Healthcare Theme | Right = Dark Blood-Red Theme)
+     5. Interactive DRAGGABLE + Wave-Physics Theme Switch (#d02f3c <-> #260509)
      ------------------------------------------------------------------------ */
   const NUM_WAVE_COLS = 26;
   const waveHeights = new Float32Array(NUM_WAVE_COLS);
@@ -279,8 +650,8 @@
   function renderWaveSwitchCanvas(canvas) {
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const w = Math.max(Math.round(rect.width), 62);
-    const h = Math.max(Math.round(rect.height), 32);
+    const w = Math.max(Math.round(rect.width), 60);
+    const h = Math.max(Math.round(rect.height), 28);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
       canvas.width = w * dpr;
@@ -295,11 +666,10 @@
 
     const pos = Math.max(0, Math.min(1, wavePhysicsEngine.knobPos));
 
-    // Interpolate background sky between Light Healthcare Blush and Deep Arterial Crimson
     const bgGrad = ctx.createLinearGradient(0, 0, w, h);
     if (pos < 0.5) {
-      bgGrad.addColorStop(0, "#FFF5F5");
-      bgGrad.addColorStop(1, "#FCE8E8");
+      bgGrad.addColorStop(0, "#FFD7DC");
+      bgGrad.addColorStop(1, "#F5A8B0");
     } else {
       bgGrad.addColorStop(0, "#2A050A");
       bgGrad.addColorStop(1, "#470A14");
@@ -307,7 +677,6 @@
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Back translucent blood wave layer
     ctx.beginPath();
     ctx.moveTo(0, h);
     for (let i = 0; i < NUM_WAVE_COLS; i++) {
@@ -320,10 +689,9 @@
     }
     ctx.lineTo(w, h);
     ctx.closePath();
-    ctx.fillStyle = pos < 0.5 ? "rgba(229, 57, 53, 0.34)" : "rgba(183, 28, 28, 0.52)";
+    ctx.fillStyle = pos < 0.5 ? "rgba(208, 47, 60, 0.42)" : "rgba(183, 28, 28, 0.52)";
     ctx.fill();
 
-    // Front shallow-water spring wave pool
     ctx.beginPath();
     ctx.moveTo(0, h);
     for (let i = 0; i < NUM_WAVE_COLS; i++) {
@@ -335,8 +703,8 @@
     ctx.closePath();
     const poolGrad = ctx.createLinearGradient(0, h * 0.35, 0, h);
     if (pos < 0.5) {
-      poolGrad.addColorStop(0, "#E53935");
-      poolGrad.addColorStop(1, "#B71C1C");
+      poolGrad.addColorStop(0, "#d02f3c");
+      poolGrad.addColorStop(1, "#9E1B26");
     } else {
       poolGrad.addColorStop(0, "#EF5350");
       poolGrad.addColorStop(1, "#7F0000");
@@ -344,7 +712,6 @@
     ctx.fillStyle = poolGrad;
     ctx.fill();
 
-    // Draggable floating blood-drop thumb
     const knobRadius = Math.max(9, Math.round(h * 0.34));
     const pad = knobRadius + 4;
     const knobX = pad + pos * Math.max(4, w - pad * 2);
@@ -371,7 +738,6 @@
     ctx.fill();
     ctx.restore();
 
-    // Mini inner blood droplet icon inside draggable thumb
     ctx.save();
     ctx.translate(knobX, knobY);
     const s = knobRadius * 0.48;
@@ -380,7 +746,7 @@
     ctx.bezierCurveTo(s * 0.95, -s * 0.15, s * 0.95, s * 0.95, 0, s * 1.05);
     ctx.bezierCurveTo(-s * 0.95, s * 0.95, -s * 0.95, -s * 0.15, 0, -s * 1.1);
     ctx.closePath();
-    ctx.fillStyle = pos < 0.5 ? "#C62828" : "#8E0000";
+    ctx.fillStyle = pos < 0.5 ? "#d02f3c" : "#8E0000";
     ctx.fill();
     ctx.restore();
 
@@ -397,10 +763,13 @@
     const labelEl = $("theme-status-label");
     if (labelEl) {
       labelEl.textContent =
-        normalized === "dark" ? "Dark Blood-Red Theme" : "Healthcare Light Theme";
+        normalized === "dark" ? "Dark Blood-Red" : "Crimson Light (#d02f3c)";
     }
 
-    injectWaveSplash(normalized === "dark" ? 0.82 : 0.18, normalized === "dark" ? 0.16 : -0.16);
+    injectWaveSplash(
+      normalized === "dark" ? 0.82 : 0.18,
+      normalized === "dark" ? 0.16 : -0.16
+    );
 
     if (animateSweep && prevTheme !== normalized) {
       const sweep = $("blood-wave-sweep");
@@ -410,7 +779,7 @@
         sweep.classList.add(normalized === "dark" ? "sweep-wave-right" : "sweep-wave-left");
         setTimeout(function () {
           sweep.classList.remove("sweep-wave-right", "sweep-wave-left");
-        }, 900);
+        }, 850);
       }
     }
   }
@@ -455,7 +824,7 @@
         try {
           buttonEl.setPointerCapture(ev.pointerId);
         } catch (_e) {
-          /* ignore synthetic pointer events */
+          /* ignore */
         }
       }
       injectWaveSplash(wavePhysicsEngine.knobPos, 0.08);
@@ -477,11 +846,6 @@
           injectWaveSplash(nextRatio, Math.max(-0.14, Math.min(0.14, delta * 1.45)));
         }
         lastRatio = nextRatio;
-        const labelEl = $("theme-status-label");
-        if (labelEl) {
-          labelEl.textContent =
-            nextRatio >= 0.5 ? "Release for Dark Blood-Red" : "Release for Healthcare Light";
-        }
       }
     });
 
@@ -505,27 +869,12 @@
       if (movedPx < 6) {
         toggleBloodWaveTheme();
       } else {
-        const chosenTheme = releasedPos >= 0.5 ? "dark" : "light";
-        applyThemeState(chosenTheme, true);
+        applyThemeState(releasedPos >= 0.5 ? "dark" : "light", true);
       }
     }
 
     buttonEl.addEventListener("pointerup", finishPointerGesture);
     buttonEl.addEventListener("pointercancel", finishPointerGesture);
-
-    // Keyboard accessibility (Enter / Space)
-    buttonEl.addEventListener("keydown", function (ev) {
-      if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        toggleBloodWaveTheme();
-      } else if (ev.key === "ArrowRight") {
-        ev.preventDefault();
-        toggleBloodWaveTheme("dark");
-      } else if (ev.key === "ArrowLeft") {
-        ev.preventDefault();
-        toggleBloodWaveTheme("light");
-      }
-    });
   }
 
   function initThemeEngine() {
@@ -540,7 +889,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     4. Custom Long-Drag Elastic Pull-to-Refresh
+     6. Custom Long-Drag Pull-to-Refresh & Browser Geolocation Gate
      ------------------------------------------------------------------------ */
   function initPullToRefresh() {
     const shell = $("pull-shell");
@@ -573,19 +922,20 @@
         if (dy <= 0 || window.scrollY > 2) {
           pullDist = 0;
           shell.style.transform = "";
-          pill.classList.remove("visible", "armed");
+          pill.style.opacity = "0";
           return;
         }
         pullDist = dy;
         const damped = Math.min(130, Math.pow(dy, 0.82));
         shell.style.transform = "translateY(" + damped.toFixed(1) + "px)";
         if (dy > 28) {
-          pill.classList.add("visible");
+          pill.style.opacity = "1";
+          pill.style.transform = "translate(-50%, 0)";
           if (dy >= REFRESH_THRESHOLD) {
-            pill.classList.add("armed");
+            pill.classList.add("ready");
             pill.textContent = "Release now to refresh data";
           } else {
-            pill.classList.remove("armed");
+            pill.classList.remove("ready");
             pill.textContent = "Pull further down to refresh...";
           }
         }
@@ -596,10 +946,11 @@
     window.addEventListener("touchend", function () {
       if (!pulling) return;
       pulling = false;
-      shell.style.transition = "transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1)";
+      shell.style.transition = "transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)";
       shell.style.transform = "";
+      pill.style.opacity = "0";
+      pill.style.transform = "translate(-50%, -80px)";
       const shouldRefresh = pullDist >= REFRESH_THRESHOLD;
-      pill.classList.remove("visible", "armed");
       pullDist = 0;
       if (shouldRefresh) {
         refreshCurrentViewData();
@@ -608,9 +959,6 @@
     });
   }
 
-  /* ------------------------------------------------------------------------
-     5. Geolocation Consent Gate
-     ------------------------------------------------------------------------ */
   function requestBrowserGeolocation(strictExitOnDeny) {
     return new Promise(function (resolve) {
       if (!navigator.geolocation) {
@@ -622,7 +970,9 @@
           state.coords.latitude = Number(pos.coords.latitude.toFixed(5));
           state.coords.longitude = Number(pos.coords.longitude.toFixed(5));
           state.coords.granted = true;
-          syncCoordinateInputs();
+          if ($("ds-lat")) $("ds-lat").value = state.coords.latitude;
+          if ($("ds-lon")) $("ds-lon").value = state.coords.longitude;
+          persistLaptopCache();
           resolve({ granted: true, coords: state.coords });
         },
         function (err) {
@@ -633,28 +983,13 @@
           }
           resolve({ granted: false, coords: state.coords });
         },
-        { enableHighAccuracy: true, timeout: 7000, maximumAge: 60000 }
+        { enableHighAccuracy: true, timeout: 6500, maximumAge: 60000 }
       );
     });
   }
 
-  function syncCoordinateInputs() {
-    const erLat = $("er-lat");
-    const erLon = $("er-lon");
-    const dsLat = $("ds-lat");
-    const dsLon = $("ds-lon");
-    if (erLat && erLon && ($("er-hospital-select") || {}).value === "MANUAL") {
-      erLat.value = state.coords.latitude;
-      erLon.value = state.coords.longitude;
-    }
-    if (dsLat && dsLon) {
-      dsLat.value = state.coords.latitude;
-      dsLon.value = state.coords.longitude;
-    }
-  }
-
   /* ------------------------------------------------------------------------
-     6. View Router, Slide Drawer & Modal Dialog
+     7. View Router, Slide Drawer & Modal Dialog
      ------------------------------------------------------------------------ */
   const ALL_VIEW_IDS = [
     "view-location-exit",
@@ -672,53 +1007,38 @@
     for (let i = 0; i < ALL_VIEW_IDS.length; i++) {
       const el = $(ALL_VIEW_IDS[i]);
       if (el) {
-        if (ALL_VIEW_IDS[i] === sectionId) {
-          el.classList.remove("hidden");
-        } else {
-          el.classList.add("hidden");
-        }
+        el.classList.toggle("hidden", ALL_VIEW_IDS[i] !== sectionId);
       }
     }
   }
 
   function closeDrawer() {
-    const drawer = $("settings-drawer");
-    const backdrop = $("drawer-backdrop");
-    if (drawer) drawer.classList.remove("open");
-    if (backdrop) backdrop.classList.remove("open");
+    if ($("settings-drawer")) $("settings-drawer").classList.remove("open");
+    if ($("drawer-backdrop")) $("drawer-backdrop").classList.remove("open");
   }
 
   function openDrawer() {
-    const drawer = $("settings-drawer");
-    const backdrop = $("drawer-backdrop");
-    if (drawer) drawer.classList.add("open");
-    if (backdrop) backdrop.classList.add("open");
+    if ($("settings-drawer")) $("settings-drawer").classList.add("open");
+    if ($("drawer-backdrop")) $("drawer-backdrop").classList.add("open");
   }
 
   function openModal(title, htmlContent) {
     const overlay = $("app-modal");
-    const titleEl = $("modal-title");
-    const bodyEl = $("modal-body");
-    if (!overlay || !titleEl || !bodyEl) return;
-    titleEl.textContent = title;
-    bodyEl.innerHTML = htmlContent;
+    if (!overlay) return;
+    $("modal-title").textContent = title;
+    $("modal-body").innerHTML = htmlContent;
     overlay.classList.remove("hidden");
   }
 
   function closeModal() {
-    const overlay = $("app-modal");
-    if (overlay) overlay.classList.add("hidden");
+    if ($("app-modal")) $("app-modal").classList.add("hidden");
   }
 
   function syncAuthVisibility() {
     const isLogged = Boolean(state.token && state.user);
     const authEls = document.querySelectorAll(".auth-only");
     for (let i = 0; i < authEls.length; i++) {
-      if (isLogged) {
-        authEls[i].classList.remove("hidden");
-      } else {
-        authEls[i].classList.add("hidden");
-      }
+      authEls[i].classList.toggle("hidden", !isLogged);
     }
     const navBtn = $("nav-auth-btn");
     if (navBtn) {
@@ -733,10 +1053,32 @@
     }
   }
 
+  function renderSavedIdentityStrip(targetId) {
+    const el = $(targetId);
+    if (!el || !state.user) return;
+    const u = state.user;
+    const genderLabel = u.gender === "female" ? "Female" : "Male";
+    const tenDigits = sanitizeIndia10Digits(u.phone_digits || u.phone);
+    el.innerHTML =
+      '<span class="blood-badge">' +
+      escapeHtml(u.blood_group || "O+") +
+      "</span>" +
+      '<strong style="font-size:0.9rem;">' +
+      escapeHtml(u.name) +
+      "</strong>" +
+      '<span class="pill pill-stage">' +
+      escapeHtml(u.age || 24) +
+      " yrs · " +
+      genderLabel +
+      "</span>" +
+      '<span style="font-size:0.82rem;color:var(--text-muted);">+91 ' +
+      escapeHtml(tenDigits) +
+      "</span>";
+  }
+
   function navigateTo(viewKey) {
     closeDrawer();
 
-    // Require login for protected actions unless visiting 'about' or 'auth'
     const protectedViews = ["home", "request-blood", "donate-blood", "profile"];
     if (!state.token && protectedViews.indexOf(viewKey) !== -1) {
       state.currentView = "auth";
@@ -764,6 +1106,9 @@
     }
     if (viewKey === "find-donors") {
       showOnlySection("view-find-donors");
+      if (state.user && state.user.blood_group && !state.activeEmergencyContext) {
+        if ($("fd-blood-group")) $("fd-blood-group").value = state.user.blood_group;
+      }
       loadFindDonorsAndMap();
       loadHospitalsDirectory();
       return;
@@ -789,11 +1134,7 @@
     for (let i = 0; i < links.length; i++) {
       const target = links[i].getAttribute("data-nav");
       if (links[i].classList.contains("nav-link") || links[i].classList.contains("drawer-item")) {
-        if (target === viewKey) {
-          links[i].classList.add("active");
-        } else {
-          links[i].classList.remove("active");
-        }
+        links[i].classList.toggle("active", target === viewKey);
       }
     }
   }
@@ -810,23 +1151,15 @@
   }
 
   /* ------------------------------------------------------------------------
-     7. Authentication, Sign-Up, Forgot/Reset Password & Profile
+     8. Authentication, +91 Sign-Up, Blood-Sack Meter & Profile
      ------------------------------------------------------------------------ */
   function switchAuthMode(mode) {
-    const btnLogin = $("auth-switch-login");
-    const btnSignup = $("auth-switch-signup");
-    const btnForgot = $("auth-switch-forgot");
-    const fLogin = $("form-login");
-    const fSignup = $("form-signup");
-    const bForgot = $("box-forgot");
-
-    if (btnLogin) btnLogin.classList.toggle("active", mode === "login");
-    if (btnSignup) btnSignup.classList.toggle("active", mode === "signup");
-    if (btnForgot) btnForgot.classList.toggle("active", mode === "forgot");
-
-    if (fLogin) fLogin.classList.toggle("hidden", mode !== "login");
-    if (fSignup) fSignup.classList.toggle("hidden", mode !== "signup");
-    if (bForgot) bForgot.classList.toggle("hidden", mode !== "forgot");
+    if ($("auth-switch-login")) $("auth-switch-login").classList.toggle("active", mode === "login");
+    if ($("auth-switch-signup")) $("auth-switch-signup").classList.toggle("active", mode === "signup");
+    if ($("auth-switch-forgot")) $("auth-switch-forgot").classList.toggle("active", mode === "forgot");
+    if ($("form-login")) $("form-login").classList.toggle("hidden", mode !== "login");
+    if ($("form-signup")) $("form-signup").classList.toggle("hidden", mode !== "signup");
+    if ($("box-forgot")) $("box-forgot").classList.toggle("hidden", mode !== "forgot");
   }
 
   async function loadAuthenticatedSession() {
@@ -842,6 +1175,7 @@
         state.coords.longitude = profile.longitude;
       }
       syncAuthVisibility();
+      persistLaptopCache();
       refreshNotificationBadge();
       return true;
     } catch (_err) {
@@ -851,6 +1185,29 @@
   }
 
   function bindAuthForms() {
+    bindIndiaMobileInput($("su-phone"));
+    bindIndiaMobileInput($("pf-phone"));
+
+    bindAnimatedStepper({
+      decId: "su-age-dec",
+      incId: "su-age-inc",
+      hiddenId: "su-age",
+      displayId: "su-age-display",
+      min: 18,
+      max: 65,
+      defaultVal: 24,
+    });
+
+    bindAnimatedStepper({
+      decId: "pf-age-dec",
+      incId: "pf-age-inc",
+      hiddenId: "pf-age",
+      displayId: "pf-age-display",
+      min: 1,
+      max: 110,
+      defaultVal: 24,
+    });
+
     if ($("auth-switch-login")) {
       $("auth-switch-login").addEventListener("click", function () {
         switchAuthMode("login");
@@ -867,7 +1224,7 @@
       });
     }
 
-    // Login Form
+    // Login Form with Blood-Sack Refill Loading Meter
     const loginForm = $("form-login");
     if (loginForm) {
       loginForm.addEventListener("submit", async function (ev) {
@@ -879,17 +1236,20 @@
           const locRes = await requestBrowserGeolocation(true);
           if (locRes.deniedHard) return;
 
-          const tokRes = await apiFetch("/auth/login", {
-            method: "POST",
-            body: {
-              email: $("login-email").value.trim(),
-              password: $("login-password").value,
-            },
+          await runWithBloodSackLoader("Authenticating & refilling blood sack", async function () {
+            const tokRes = await apiFetch("/auth/login", {
+              method: "POST",
+              body: {
+                email: $("login-email").value.trim(),
+                password: $("login-password").value,
+              },
+            });
+            saveAuthToken(tokRes.access_token, remember);
+            await loadAuthenticatedSession();
           });
-          saveAuthToken(tokRes.access_token, remember);
+
           $("login-password").value = "";
-          await loadAuthenticatedSession();
-          showToast("Signed in successfully.", "success");
+          showToast("Signed in! Session cached for 24+ hours.", "success");
           navigateTo("home");
         } catch (err) {
           showToast(err.message, "error");
@@ -899,7 +1259,7 @@
       });
     }
 
-    // Sign-Up Form
+    // Sign-Up Form (+91 fixed, binary Male/Female required, Age saved, Blood-Sack Meter)
     const signupForm = $("form-signup");
     if (signupForm) {
       signupForm.addEventListener("submit", async function (ev) {
@@ -911,32 +1271,43 @@
           return;
         }
 
+        const formattedPhone = formatIndiaMobileWithPrefix($("su-phone").value);
+        if (!formattedPhone) {
+          showToast("Enter a valid 10-digit Indian mobile number.", "error");
+          return;
+        }
+        const chosenGender = getCheckedRadioValue("su-gender-radio", "male");
+
         try {
           if (btn) btn.disabled = true;
           const locRes = await requestBrowserGeolocation(true);
           if (locRes.deniedHard) return;
 
-          const res = await apiFetch("/api/platform/signup", {
-            method: "POST",
-            body: {
-              name: $("su-name").value.trim(),
-              email: $("su-email").value.trim(),
-              phone: $("su-phone").value.trim(),
-              password: $("su-password").value,
-              confirm_password: $("su-confirm").value,
-              gender: $("su-gender").value || null,
-              blood_group: $("su-blood").value,
-              city: $("su-city").value.trim(),
-              location_consent: true,
-              latitude: state.coords.latitude,
-              longitude: state.coords.longitude,
-            },
+          await runWithBloodSackLoader("Creating profile & refilling blood sack", async function () {
+            const res = await apiFetch("/api/platform/signup", {
+              method: "POST",
+              body: {
+                name: $("su-name").value.trim(),
+                email: $("su-email").value.trim(),
+                phone: formattedPhone,
+                password: $("su-password").value,
+                confirm_password: $("su-confirm").value,
+                age: Number($("su-age").value) || 24,
+                gender: chosenGender,
+                blood_group: $("su-blood").value,
+                city: $("su-city").value.trim(),
+                location_consent: true,
+                latitude: state.coords.latitude,
+                longitude: state.coords.longitude,
+              },
+            });
+            saveAuthToken(res.access_token, true);
+            await loadAuthenticatedSession();
           });
-          saveAuthToken(res.access_token, true);
+
           $("su-password").value = "";
           $("su-confirm").value = "";
-          await loadAuthenticatedSession();
-          showToast("Account created! Welcome to Redobin.", "success");
+          showToast("Account saved on laptop with 24h+ cache!", "success");
           navigateTo("home");
         } catch (err) {
           showToast(err.message, "error");
@@ -946,15 +1317,17 @@
       });
     }
 
-    // Forgot Password Step 1
+    // Forgot Password Step 1 & Step 2
     const forgotReqForm = $("form-forgot-request");
     if (forgotReqForm) {
       forgotReqForm.addEventListener("submit", async function (ev) {
         ev.preventDefault();
         try {
-          const res = await apiFetch("/api/platform/forgot-password", {
-            method: "POST",
-            body: { email: $("fp-email").value.trim() },
+          const res = await runWithBloodSackLoader("Generating reset token", function () {
+            return apiFetch("/api/platform/forgot-password", {
+              method: "POST",
+              body: { email: $("fp-email").value.trim() },
+            });
           });
           const resetForm = $("form-forgot-reset");
           const notice = $("fp-token-notice");
@@ -970,26 +1343,27 @@
               notice.textContent = res.message;
             }
           }
-          showToast("Password reset instructions ready.", "success");
+          showToast("Password reset token ready.", "success");
         } catch (err) {
           showToast(err.message, "error");
         }
       });
     }
 
-    // Forgot Password Step 2
     const forgotResetForm = $("form-forgot-reset");
     if (forgotResetForm) {
       forgotResetForm.addEventListener("submit", async function (ev) {
         ev.preventDefault();
         try {
-          const res = await apiFetch("/api/platform/reset-password", {
-            method: "POST",
-            body: {
-              token: $("fp-token").value.trim(),
-              new_password: $("fp-new-pw").value,
-              confirm_password: $("fp-confirm-pw").value,
-            },
+          const res = await runWithBloodSackLoader("Updating account password", function () {
+            return apiFetch("/api/platform/reset-password", {
+              method: "POST",
+              body: {
+                token: $("fp-token").value.trim(),
+                new_password: $("fp-new-pw").value,
+                confirm_password: $("fp-confirm-pw").value,
+              },
+            });
           });
           $("fp-new-pw").value = "";
           $("fp-confirm-pw").value = "";
@@ -1007,6 +1381,11 @@
     if (profileForm) {
       profileForm.addEventListener("submit", async function (ev) {
         ev.preventDefault();
+        const formattedPhone = formatIndiaMobileWithPrefix($("pf-phone").value);
+        if (!formattedPhone) {
+          showToast("Enter a valid 10-digit Indian mobile number.", "error");
+          return;
+        }
         try {
           const consent = $("pf-loc-consent").checked;
           if (consent) {
@@ -1016,10 +1395,11 @@
             method: "PUT",
             body: {
               name: $("pf-name").value.trim(),
-              phone: $("pf-phone").value.trim(),
-              city: $("pf-city").value.trim() || null,
+              phone: formattedPhone,
+              age: Number($("pf-age").value) || 24,
+              gender: getCheckedRadioValue("pf-gender-radio", "male"),
               blood_group: $("pf-blood").value,
-              gender: $("pf-gender").value || null,
+              city: $("pf-city").value.trim() || "India",
               location_consent: consent,
               latitude: consent ? state.coords.latitude : null,
               longitude: consent ? state.coords.longitude : null,
@@ -1027,7 +1407,8 @@
           });
           state.user = updated;
           syncAuthVisibility();
-          showToast("Profile updated successfully.", "success");
+          persistLaptopCache();
+          showToast("Profile updated on laptop & 24h cache.", "success");
         } catch (err) {
           showToast(err.message, "error");
         }
@@ -1037,14 +1418,15 @@
 
   async function loadProfileEditor() {
     try {
-      const p = await apiFetch("/api/platform/profile");
+      const p = state.user || (await apiFetch("/api/platform/profile"));
       state.user = p;
       $("pf-name").value = p.name || "";
       $("pf-email").value = p.email || "";
-      $("pf-phone").value = p.phone || "";
+      $("pf-phone").value = sanitizeIndia10Digits(p.phone_digits || p.phone);
       $("pf-city").value = p.city || "";
       if (p.blood_group) $("pf-blood").value = p.blood_group;
-      $("pf-gender").value = p.gender || "";
+      setStepperValue("pf-age", "pf-age-display", p.age || 24, 0);
+      setCheckedRadioValue("pf-gender-radio", p.gender);
       $("pf-loc-consent").checked = Boolean(p.location_consent);
     } catch (err) {
       showToast(err.message, "error");
@@ -1057,21 +1439,34 @@
         await apiFetch("/auth/logout", { method: "POST" });
       }
     } catch (_e) {
-      /* session already expired */
+      /* ignore */
     }
     clearAuthSession();
     closeDrawer();
-    showToast("You have been logged out.");
+    showToast("Logged out and cleared local cache.");
     showOnlySection("view-auth");
   }
 
   /* ------------------------------------------------------------------------
-     8. Main Dashboard (Real SQLite Statistics + Active Feed + Live Session)
+     9. Main Dashboard (Animated Real SQLite Counters + Cached Instant Render)
      ------------------------------------------------------------------------ */
+  function renderDashboardPayload(data) {
+    if (!data) return;
+    const st = data.stats || {};
+    animateStatCounter($("stat-active-requests"), st.active_emergency_requests || 0);
+    animateStatCounter($("stat-nearby-donors"), st.nearby_available_donors || 0);
+    animateStatCounter($("stat-total-donors"), st.total_registered_donors || 0);
+    animateStatCounter($("stat-fulfilled-requests"), st.fulfilled_requests || 0);
+    renderDashboardActiveRequests(data.active_requests || []);
+  }
+
   async function loadHomeDashboard() {
     const welcomeEl = $("dashboard-welcome-heading");
     if (welcomeEl && state.user) {
       welcomeEl.textContent = "Welcome back, " + state.user.name + "!";
+    }
+    if (state.dashboardSnapshot) {
+      renderDashboardPayload(state.dashboardSnapshot);
     }
 
     try {
@@ -1082,16 +1477,12 @@
         encodeURIComponent(state.coords.longitude) +
         "&radius_km=5.0";
       const data = await apiFetch("/api/platform/dashboard" + q);
-      const st = data.stats || {};
-      $("stat-active-requests").textContent = String(st.active_emergency_requests || 0);
-      $("stat-nearby-donors").textContent = String(st.nearby_available_donors || 0);
-      $("stat-total-donors").textContent = String(st.total_registered_donors || 0);
-      $("stat-fulfilled-requests").textContent = String(st.fulfilled_requests || 0);
-
-      renderDashboardActiveRequests(data.active_requests || []);
+      state.dashboardSnapshot = data;
+      renderDashboardPayload(data);
+      persistLaptopCache();
       await checkActiveLiveLocationBanner();
     } catch (err) {
-      showToast(err.message, "error");
+      if (!state.dashboardSnapshot) showToast(err.message, "error");
     }
   }
 
@@ -1121,21 +1512,14 @@
           '      <h3 style="margin:0.45rem 0 0.15rem;font-size:1.05rem;">' +
           escapeHtml(req.hospital_name) +
           "</h3>" +
-          '      <p class="section-sub" style="font-size:0.82rem;">Patient: ' +
-          escapeHtml(req.patient_name) +
-          " (" +
-          escapeHtml(req.units_needed) +
-          " unit(s)) · Needed by " +
-          escapeHtml(formatDateTimeShort(req.required_at)) +
+          '      <p class="section-sub" style="font-size:0.82rem;">' +
+          escapeHtml(req.emergency_description || req.patient_name) +
           "</p>" +
           "    </div>" +
           '    <span class="blood-badge">' +
           escapeHtml(req.blood_group) +
           "</span>" +
           "  </div>" +
-          '  <p style="margin:0;font-size:0.85rem;color:var(--text-muted);">' +
-          escapeHtml(req.hospital_location) +
-          "</p>" +
           '  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.25rem;">' +
           '    <button type="button" class="btn btn-primary btn-sm js-jump-req-donors" ' +
           '      data-id="' +
@@ -1238,80 +1622,70 @@
   }
 
   /* ------------------------------------------------------------------------
-     9. Emergency Blood Request Form, 7km Bank Check & 6-Stage Tracker
+     10. Instant Emergency Request (Auto-Suggested Hospital + Auto Summary)
      ------------------------------------------------------------------------ */
+  function currentSuggestedHospital() {
+    if (!state.suggestedHospitals || !state.suggestedHospitals.length) return null;
+    return state.suggestedHospitals[state.suggestedIndex % state.suggestedHospitals.length];
+  }
+
+  function refreshEmergencyAutoPreview() {
+    const u = state.user || {};
+    const packs = Number(($("er-units") || {}).value) || 2;
+    const hosp = currentSuggestedHospital();
+    const hospName = hosp ? hosp.name : "Nearest Verified Blood Bank";
+    const hospMeta = hosp
+      ? hosp.address + " · " + hosp.distance_km + " km away" + (hosp.verified ? " · Verified" : "")
+      : "Auto-locating closest facility";
+
+    if ($("er-suggested-hosp-name")) $("er-suggested-hosp-name").textContent = hospName;
+    if ($("er-suggested-hosp-meta")) $("er-suggested-hosp-meta").textContent = hospMeta;
+
+    const genderLabel = u.gender === "female" ? "Female" : "Male";
+    const ageVal = u.age || 24;
+    const bgVal = u.blood_group || "O+";
+    const tenDigits = sanitizeIndia10Digits(u.phone_digits || u.phone);
+
+    const previewEl = $("er-auto-description-preview");
+    if (previewEl) {
+      previewEl.textContent =
+        (u.name || "Requester") +
+        " (" +
+        ageVal +
+        " yrs, " +
+        genderLabel +
+        ") urgently requires " +
+        packs +
+        " pack(s) of " +
+        bgVal +
+        " blood at " +
+        hospName +
+        " (+91 " +
+        tenDigits +
+        ").";
+    }
+  }
+
   async function prepareEmergencyRequestView() {
-    const reqAtInput = $("er-required-at");
-    if (reqAtInput && !reqAtInput.value) {
-      reqAtInput.value = defaultRequiredAtLocalValue();
-    }
-    if ($("er-phone") && !$("er-phone").value.trim() && state.user && state.user.phone) {
-      $("er-phone").value = state.user.phone;
-    }
+    renderSavedIdentityStrip("er-saved-profile-strip");
+    refreshEmergencyAutoPreview();
 
     try {
-      const hospitals = await apiFetch(
-        "/api/platform/hospitals?latitude=" +
+      const sug = await apiFetch(
+        "/api/platform/suggest-hospital?latitude=" +
           encodeURIComponent(state.coords.latitude) +
           "&longitude=" +
           encodeURIComponent(state.coords.longitude)
       );
-      state.hospitalsCache = hospitals || [];
-      populateHospitalDropdown(state.hospitalsCache);
+      state.suggestedHospitals = sug.alternatives || (sug.suggested ? [sug.suggested] : []);
+      state.suggestedIndex = 0;
+      refreshEmergencyAutoPreview();
+      persistLaptopCache();
     } catch (_e) {
-      /* fallback to manual entry */
+      refreshEmergencyAutoPreview();
     }
 
     await loadMyRequestsTracker();
-  }
-
-  function populateHospitalDropdown(hospitals) {
-    const sel = $("er-hospital-select");
-    if (!sel) return;
-    const prev = sel.value;
-    let html = '<option value="MANUAL">Hospital not listed — Enter manually below</option>';
-    for (let i = 0; i < hospitals.length; i++) {
-      const h = hospitals[i];
-      html +=
-        '<option value="' +
-        h.id +
-        '">' +
-        escapeHtml(h.name) +
-        " (" +
-        h.distance_km +
-        " km" +
-        (h.verified ? " · Verified" : "") +
-        ")</option>";
-    }
-    sel.innerHTML = html;
-    if (prev && prev !== "MANUAL") {
-      sel.value = prev;
-    } else if (hospitals.length > 0 && !$("er-hospital-manual").value) {
-      sel.value = String(hospitals[0].id);
-    }
-    syncHospitalSelectFields();
-  }
-
-  function syncHospitalSelectFields() {
-    const sel = $("er-hospital-select");
-    const manualWrap = $("er-manual-hosp-wrap");
-    if (!sel || !manualWrap) return;
-
-    if (sel.value === "MANUAL") {
-      manualWrap.classList.remove("hidden");
-      return;
-    }
-    manualWrap.classList.add("hidden");
-    const chosenId = Number(sel.value);
-    for (let i = 0; i < state.hospitalsCache.length; i++) {
-      const h = state.hospitalsCache[i];
-      if (h.id === chosenId) {
-        $("er-hospital-location").value = h.address || h.name;
-        $("er-lat").value = h.latitude;
-        $("er-lon").value = h.longitude;
-        break;
-      }
-    }
   }
 
   function startRotatingBankQuestions() {
@@ -1325,31 +1699,40 @@
   }
 
   function bindEmergencyRequestControls() {
-    const sel = $("er-hospital-select");
-    if (sel) {
-      sel.addEventListener("change", syncHospitalSelectFields);
-    }
+    bindAnimatedStepper({
+      decId: "er-packs-dec",
+      incId: "er-packs-inc",
+      hiddenId: "er-units",
+      displayId: "er-packs-display",
+      min: 1,
+      max: 50,
+      defaultVal: 2,
+      onChange: function () {
+        refreshEmergencyAutoPreview();
+      },
+    });
 
-    const gpsBtn = $("btn-er-detect-gps");
-    if (gpsBtn) {
-      gpsBtn.addEventListener("click", async function () {
-        const res = await requestBrowserGeolocation(false);
-        $("er-lat").value = res.coords.latitude;
-        $("er-lon").value = res.coords.longitude;
-        if (!$("er-hospital-location").value.trim()) {
-          $("er-hospital-location").value =
-            "Detected GPS (" + res.coords.latitude + ", " + res.coords.longitude + ")";
-        }
-        showToast("Coordinates updated.", "success");
+    if ($("btn-er-cycle-hosp")) {
+      $("btn-er-cycle-hosp").addEventListener("click", function () {
+        if (!state.suggestedHospitals.length) return;
+        state.suggestedIndex = (state.suggestedIndex + 1) % state.suggestedHospitals.length;
+        refreshEmergencyAutoPreview();
       });
     }
 
-    // 7 km Blood Bank First Check + Rotating Escalation Prompt
-    const checkBankBtn = $("btn-quick-7km-bank-check");
-    if (checkBankBtn) {
-      checkBankBtn.addEventListener("click", async function () {
-        const lat = Number($("er-lat").value) || state.coords.latitude;
-        const lon = Number($("er-lon").value) || state.coords.longitude;
+    if ($("btn-er-detect-gps")) {
+      $("btn-er-detect-gps").addEventListener("click", async function () {
+        await requestBrowserGeolocation(false);
+        await prepareEmergencyRequestView();
+        showToast("Nearest hospital suggestion updated from GPS.", "success");
+      });
+    }
+
+    if ($("btn-quick-7km-bank-check")) {
+      $("btn-quick-7km-bank-check").addEventListener("click", async function () {
+        const hosp = currentSuggestedHospital();
+        const lat = hosp ? hosp.latitude : state.coords.latitude;
+        const lon = hosp ? hosp.longitude : state.coords.longitude;
         try {
           const data = await apiFetch(
             "/api/hub/search-banks?latitude=" +
@@ -1367,7 +1750,7 @@
             list.innerHTML =
               '<div class="empty-box" style="padding:1.1rem;">' +
               "<strong>No blood bank found within 7 km radius.</strong>" +
-              '<p style="margin:0.35rem 0 0;">Use the button below to search compatible individual donors within 5 km.</p>' +
+              '<p style="margin:0.35rem 0 0;">Click below to search compatible individual donors within 5 km.</p>' +
               "</div>";
           } else {
             list.innerHTML = data.banks
@@ -1390,55 +1773,32 @@
       });
     }
 
-    const jump5kmBtn = $("btn-7km-jump-donors");
-    if (jump5kmBtn) {
-      jump5kmBtn.addEventListener("click", function () {
-        const bg = $("er-blood-group").value;
+    if ($("btn-7km-jump-donors")) {
+      $("btn-7km-jump-donors").addEventListener("click", function () {
         state.selectedRadiusKm = 5;
-        if ($("fd-blood-group")) $("fd-blood-group").value = bg;
-        state.coords.latitude = Number($("er-lat").value) || state.coords.latitude;
-        state.coords.longitude = Number($("er-lon").value) || state.coords.longitude;
+        if (state.user && state.user.blood_group && $("fd-blood-group")) {
+          $("fd-blood-group").value = state.user.blood_group;
+        }
         navigateTo("find-donors");
       });
     }
 
-    // Submit 10-Field Emergency Blood Request Form
     const erForm = $("form-emergency-detailed");
     if (erForm) {
       erForm.addEventListener("submit", async function (ev) {
         ev.preventDefault();
-        const hospVal = $("er-hospital-select").value;
-        const isManual = hospVal === "MANUAL";
-        const manualName = $("er-hospital-manual").value.trim();
-
-        if (isManual && manualName.length < 2) {
-          showToast("Please enter the hospital name manually.", "error");
-          return;
-        }
-
-        const reqDateRaw = $("er-required-at").value;
-        const reqDateIso = reqDateRaw
-          ? new Date(reqDateRaw).toISOString()
-          : new Date(Date.now() + 6 * 3600 * 1000).toISOString();
+        const hosp = currentSuggestedHospital();
+        const lat = hosp ? hosp.latitude : state.coords.latitude;
+        const lon = hosp ? hosp.longitude : state.coords.longitude;
 
         try {
           const res = await apiFetch("/api/platform/emergency-requests", {
             method: "POST",
             body: {
-              patient_name: $("er-patient-name").value.trim(),
-              patient_age: Number($("er-patient-age").value),
-              patient_gender: $("er-patient-gender").value,
-              blood_group: $("er-blood-group").value,
-              units_needed: Number($("er-units").value),
-              hospital_id: isManual ? null : Number(hospVal),
-              manual_hospital_name: isManual ? manualName : null,
-              hospital_location: $("er-hospital-location").value.trim(),
-              contact_phone: $("er-phone").value.trim(),
-              emergency_description: $("er-description").value.trim(),
-              required_at: reqDateIso,
-              urgency: "critical",
-              latitude: Number($("er-lat").value),
-              longitude: Number($("er-lon").value),
+              units_needed: Number($("er-units").value) || 2,
+              hospital_id: hosp ? hosp.id : null,
+              latitude: lat,
+              longitude: lon,
             },
           });
 
@@ -1460,7 +1820,7 @@
           $("er-confirmation-msg").textContent = res.confirmation_message;
           $("er-summary-preview").textContent = res.summary_text;
 
-          showToast("Emergency request " + created.request_code + " saved!", "success");
+          showToast("Request " + created.request_code + " created!", "success");
           await loadMyRequestsTracker();
         } catch (err) {
           showToast(err.message, "error");
@@ -1468,9 +1828,8 @@
       });
     }
 
-    const searchAfterSubmitBtn = $("btn-after-submit-search-donors");
-    if (searchAfterSubmitBtn) {
-      searchAfterSubmitBtn.addEventListener("click", function () {
+    if ($("btn-after-submit-search-donors")) {
+      $("btn-after-submit-search-donors").addEventListener("click", function () {
         if (state.activeEmergencyContext) {
           if ($("fd-blood-group")) {
             $("fd-blood-group").value = state.activeEmergencyContext.blood_group;
@@ -1491,6 +1850,9 @@
 
     try {
       const items = await apiFetch("/api/platform/my-requests");
+      state.myRequestsSnapshot = items;
+      persistLaptopCache();
+
       if (!items.length) {
         listEl.innerHTML =
           '<div class="empty-box" style="padding:1.25rem;">' +
@@ -1568,14 +1930,10 @@
             escapeHtml(req.tracking_stage) +
             "</span>" +
             '      <h4 style="margin:0.4rem 0 0.1rem;">' +
-            escapeHtml(req.patient_name) +
-            " — " +
             escapeHtml(req.hospital_name) +
             "</h4>" +
-            '      <span style="font-size:0.78rem;color:var(--text-soft);">' +
-            req.units_needed +
-            " unit(s) · Accepted donors: " +
-            req.accepted_count +
+            '      <span style="font-size:0.79rem;color:var(--text-muted);">' +
+            escapeHtml(req.emergency_description) +
             "</span>" +
             "    </div>" +
             '    <span class="blood-badge">' +
@@ -1637,17 +1995,16 @@
   }
 
   /* ------------------------------------------------------------------------
-     10. Find Blood Donors Nearby (5/10/20 km), WhatsApp & Leaflet Map
+     11. Find Blood Donors Nearby (5/10/20 km), WhatsApp & Leaflet Map
      ------------------------------------------------------------------------ */
   function syncRadiusPillUI() {
     const pills = document.querySelectorAll(".radius-pill");
     for (let i = 0; i < pills.length; i++) {
       const r = Number(pills[i].getAttribute("data-radius"));
-      if (r === state.selectedRadiusKm) {
-        pills[i].className = "btn btn-primary btn-sm radius-pill";
-      } else {
-        pills[i].className = "btn btn-outline btn-sm radius-pill";
-      }
+      pills[i].className =
+        r === state.selectedRadiusKm
+          ? "btn btn-primary btn-sm radius-pill"
+          : "btn btn-outline btn-sm radius-pill";
     }
   }
 
@@ -1662,14 +2019,10 @@
     }
 
     if ($("fd-blood-group")) {
-      $("fd-blood-group").addEventListener("change", function () {
-        loadFindDonorsAndMap();
-      });
+      $("fd-blood-group").addEventListener("change", loadFindDonorsAndMap);
     }
     if ($("btn-fd-run")) {
-      $("btn-fd-run").addEventListener("click", function () {
-        loadFindDonorsAndMap();
-      });
+      $("btn-fd-run").addEventListener("click", loadFindDonorsAndMap);
     }
     if ($("btn-fd-gps")) {
       $("btn-fd-gps").addEventListener("click", async function () {
@@ -1679,11 +2032,8 @@
         loadHospitalsDirectory();
       });
     }
-
     if ($("btn-hosp-search")) {
-      $("btn-hosp-search").addEventListener("click", function () {
-        loadHospitalsDirectory();
-      });
+      $("btn-hosp-search").addEventListener("click", loadHospitalsDirectory);
     }
     if ($("hosp-search-input")) {
       $("hosp-search-input").addEventListener("keydown", function (ev) {
@@ -1836,6 +2186,7 @@
         const donorId = Number(this.getAttribute("data-donor-id"));
         const bg = this.getAttribute("data-bg") || "O+";
         const ctx = state.activeEmergencyContext || {};
+        const nearestHosp = state.hospitalsCache[0];
         try {
           const res = await apiFetch("/api/platform/contact-whatsapp", {
             method: "POST",
@@ -1843,10 +2194,19 @@
               donor_id: donorId,
               request_id: ctx.request_id || null,
               blood_group: ctx.blood_group || bg,
-              units_needed: ctx.units_needed || 1,
-              patient_age: ctx.patient_age != null ? ctx.patient_age : null,
-              hospital_name: ctx.hospital_name || "Verified Local Hospital",
-              hospital_location: ctx.hospital_location || (state.user && state.user.city) || "Emergency Ward",
+              units_needed: ctx.units_needed || 2,
+              patient_age:
+                ctx.patient_age != null
+                  ? ctx.patient_age
+                  : state.user && state.user.age
+                  ? state.user.age
+                  : 24,
+              hospital_name:
+                ctx.hospital_name ||
+                (nearestHosp ? nearestHosp.name : "Suggested Regional Hospital"),
+              hospital_location:
+                ctx.hospital_location ||
+                (nearestHosp ? nearestHosp.address : (state.user && state.user.city) || "India"),
             },
           });
 
@@ -1854,7 +2214,7 @@
           if (!popup) {
             openModal(
               "WhatsApp Coordination Ready",
-              '<p class="section-sub" style="margin-bottom:0.75rem;">Click below to launch WhatsApp with the pre-filled emergency message for <strong>' +
+              '<p class="section-sub" style="margin-bottom:0.75rem;">Click below to launch WhatsApp (+91) for <strong>' +
                 escapeHtml(res.donor_display_name) +
                 "</strong>:</p>" +
                 '<pre class="summary-pre">' +
@@ -1894,16 +2254,14 @@
 
     state.leafletLayerGroup.clearLayers();
 
-    // Emergency search radius circle
     const circle = L.circle([centerLat, centerLon], {
       radius: radiusKm * 1000,
       color: "#C62828",
       weight: 2,
-      fillColor: "#FCE8E8",
-      fillOpacity: 0.22,
+      fillColor: "#FADADD",
+      fillOpacity: 0.25,
     }).addTo(state.leafletLayerGroup);
 
-    // Search origin pin
     L.circleMarker([centerLat, centerLon], {
       radius: 8,
       color: "#FFFFFF",
@@ -1914,7 +2272,6 @@
       .bindPopup("<strong>Emergency Search Center</strong><br/>Radius: " + radiusKm + " km")
       .addTo(state.leafletLayerGroup);
 
-    // Privacy-offset donor markers (approximate neighborhood coordinates only)
     for (let i = 0; i < donors.length; i++) {
       const d = donors[i];
       L.circleMarker([d.approx_latitude, d.approx_longitude], {
@@ -1938,7 +2295,6 @@
         .addTo(state.leafletLayerGroup);
     }
 
-    // Verified hospital markers (within 25 km)
     for (let hIdx = 0; hIdx < hospitals.length; hIdx++) {
       const h = hospitals[hIdx];
       if (h.distance_km > 25) continue;
@@ -1950,7 +2306,7 @@
         fillOpacity: 0.95,
       })
         .bindPopup(
-          "<strong>Hospital: " +
+          "<strong>Suggested Facility: " +
             escapeHtml(h.name) +
             "</strong><br/>" +
             escapeHtml(h.address) +
@@ -1989,7 +2345,7 @@
       }
 
       grid.innerHTML = hospitals
-        .map(function (h) {
+        .map(function (h, idx) {
           return (
             '<div class="donor-card">' +
             '  <div style="display:flex;justify-content:space-between;gap:0.5rem;align-items:flex-start;">' +
@@ -1997,9 +2353,9 @@
             escapeHtml(h.name) +
             "</h4>" +
             '    <span class="pill ' +
-            (h.verified ? "pill-available" : "pill-stage") +
+            (idx === 0 ? "pill-available" : "pill-stage") +
             '">' +
-            (h.verified ? "Verified" : "Community Listed") +
+            (idx === 0 ? "Top Suggestion" : h.verified ? "Verified" : "Listed") +
             "</span>" +
             "  </div>" +
             '  <p style="margin:0;font-size:0.83rem;color:var(--text-muted);">' +
@@ -2024,36 +2380,39 @@
   }
 
   /* ------------------------------------------------------------------------
-     11. Donate Your Blood & Donor Dashboard (Badges, History, Availability)
+     12. Donate Your Blood & Donor Dashboard (One-Tap Activation + Animated Counts)
      ------------------------------------------------------------------------ */
   function switchDonorTab(subTab) {
-    const btnDash = $("tab-donor-dashboard");
-    const btnReg = $("tab-donor-register");
-    const subDash = $("subview-donor-dashboard");
-    const subReg = $("subview-donor-register");
-
     const isDash = subTab === "dashboard";
-    if (btnDash) btnDash.className = isDash ? "btn btn-primary btn-sm" : "btn btn-outline btn-sm";
-    if (btnReg) btnReg.className = !isDash ? "btn btn-primary btn-sm" : "btn btn-outline btn-sm";
-    if (subDash) subDash.classList.toggle("hidden", !isDash);
-    if (subReg) subReg.classList.toggle("hidden", isDash);
+    if ($("tab-donor-dashboard")) {
+      $("tab-donor-dashboard").className = isDash
+        ? "btn btn-primary btn-sm"
+        : "btn btn-outline btn-sm";
+    }
+    if ($("tab-donor-register")) {
+      $("tab-donor-register").className = !isDash
+        ? "btn btn-primary btn-sm"
+        : "btn btn-outline btn-sm";
+    }
+    if ($("subview-donor-dashboard")) {
+      $("subview-donor-dashboard").classList.toggle("hidden", !isDash);
+    }
+    if ($("subview-donor-register")) {
+      $("subview-donor-register").classList.toggle("hidden", isDash);
+    }
+    renderSavedIdentityStrip("ds-saved-profile-strip");
   }
 
   async function loadDonorDashboard() {
     if (!state.token) return;
     switchDonorTab("dashboard");
-
-    // Pre-fill donor registration form from user account defaults
-    if (state.user) {
-      if ($("ds-name") && !$("ds-name").value) $("ds-name").value = state.user.name || "";
-      if ($("ds-phone") && !$("ds-phone").value) $("ds-phone").value = state.user.phone || "";
-      if ($("ds-city") && !$("ds-city").value) $("ds-city").value = state.user.city || "";
-      if ($("ds-blood") && state.user.blood_group) $("ds-blood").value = state.user.blood_group;
-    }
+    if ($("ds-lat")) $("ds-lat").value = state.coords.latitude;
+    if ($("ds-lon")) $("ds-lon").value = state.coords.longitude;
 
     try {
       const data = await apiFetch("/api/platform/donor-dashboard");
       state.donorDashboardCache = data;
+      persistLaptopCache();
 
       if (!data.registered) {
         $("donor-dash-unregistered").classList.remove("hidden");
@@ -2065,28 +2424,26 @@
       $("donor-dash-content").classList.remove("hidden");
 
       const pf = data.profile;
-      // Sync edit form with existing donor profile
-      $("ds-name").value = pf.full_name || "";
-      $("ds-age").value = pf.age || 25;
-      $("ds-blood").value = pf.blood_group || "O+";
-      $("ds-gender").value = pf.gender === "female" ? "female" : "male";
-      $("ds-last-don").value = pf.last_donation_date || "";
-      $("ds-phone").value = pf.phone || "";
-      $("ds-city").value = pf.city || "";
-      $("ds-lat").value = pf.latitude;
-      $("ds-lon").value = pf.longitude;
-      $("ds-available").checked = Boolean(pf.available);
-      $("ds-consent").checked = Boolean(pf.contact_consent);
+      if ($("ds-last-don")) $("ds-last-don").value = pf.last_donation_date || "";
+      if ($("ds-lat")) $("ds-lat").value = pf.latitude;
+      if ($("ds-lon")) $("ds-lon").value = pf.longitude;
+      if ($("ds-available")) $("ds-available").checked = Boolean(pf.available);
+      if ($("ds-consent")) $("ds-consent").checked = Boolean(pf.contact_consent);
 
       $("dd-blood-group").textContent = pf.blood_group;
       $("dd-name").textContent = pf.full_name;
+      const gText = pf.gender === "female" ? "Female" : "Male";
       $("dd-meta").textContent =
         pf.city +
-        " · Age " +
+        " · " +
         pf.age +
+        " yrs · " +
+        gText +
         (pf.last_donation_date ? " · Last donated " + formatDateShort(pf.last_donation_date) : "");
-      $("dd-times-contacted").textContent = String(pf.times_contacted || 0);
-      $("dd-verified-count").textContent = String(pf.verified_donations_count || 0);
+
+      animateStatCounter($("dd-times-contacted"), pf.times_contacted || 0);
+      animateStatCounter($("dd-verified-count"), pf.verified_donations_count || 0);
+
       $("dd-elig-note").textContent = pf.eligible_preliminary
         ? "Preliminarily eligible (subject to hospital screening)"
         : "Cooldown until " + (pf.next_eligible_date || "medical clearance");
@@ -2099,7 +2456,6 @@
         availBtn.className = pf.available ? "btn btn-success btn-sm" : "btn btn-outline btn-sm";
       }
 
-      // Render 4 Achievement Badges (strictly from verified donations)
       const badgesGrid = $("dd-badges-grid");
       if (badgesGrid) {
         badgesGrid.innerHTML = (data.badges || [])
@@ -2125,7 +2481,6 @@
           .join("");
       }
 
-      // Render Nearby Compatible Emergency Requests
       const nearBox = $("dd-nearby-requests");
       if (nearBox) {
         const reqs = data.nearby_requests || [];
@@ -2160,9 +2515,7 @@
                 "</span>" +
                 "  </div>" +
                 '  <span style="font-size:0.82rem;color:var(--text-muted);">' +
-                r.units_needed +
-                " unit(s) for " +
-                escapeHtml(r.patient_name) +
+                escapeHtml(r.emergency_description) +
                 "</span>" +
                 '  <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">' +
                 statusTag +
@@ -2197,7 +2550,6 @@
         }
       }
 
-      // Render Verified Donation History
       const histBox = $("dd-history-list");
       if (histBox) {
         const hist = data.history || [];
@@ -2217,7 +2569,7 @@
                 escapeHtml(formatDateShort(h.donated_on)) +
                 " · " +
                 h.units_donated +
-                " unit(s)</span>" +
+                " pack(s)</span>" +
                 "  </div>" +
                 '  <span class="pill pill-available">Verified</span>' +
                 "</div>"
@@ -2233,9 +2585,7 @@
 
   function bindDonorSectionControls() {
     if ($("tab-donor-dashboard")) {
-      $("tab-donor-dashboard").addEventListener("click", function () {
-        loadDonorDashboard();
-      });
+      $("tab-donor-dashboard").addEventListener("click", loadDonorDashboard);
     }
     if ($("tab-donor-register")) {
       $("tab-donor-register").addEventListener("click", function () {
@@ -2270,12 +2620,6 @@
           await apiFetch("/api/platform/donor-register", {
             method: "POST",
             body: {
-              full_name: pf.full_name,
-              age: pf.age,
-              blood_group: pf.blood_group,
-              gender: pf.gender === "female" ? "female" : "male",
-              phone: pf.phone,
-              city: pf.city,
               latitude: pf.latitude,
               longitude: pf.longitude,
               last_donation_date: pf.last_donation_date || null,
@@ -2303,14 +2647,8 @@
           const res = await apiFetch("/api/platform/donor-register", {
             method: "POST",
             body: {
-              full_name: $("ds-name").value.trim(),
-              age: Number($("ds-age").value),
-              blood_group: $("ds-blood").value,
-              gender: $("ds-gender").value,
-              phone: $("ds-phone").value.trim(),
-              city: $("ds-city").value.trim(),
-              latitude: Number($("ds-lat").value),
-              longitude: Number($("ds-lon").value),
+              latitude: Number($("ds-lat").value) || state.coords.latitude,
+              longitude: Number($("ds-lon").value) || state.coords.longitude,
               last_donation_date: lastDon,
               available: $("ds-available").checked,
               contact_consent: $("ds-consent").checked,
@@ -2327,7 +2665,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     12. In-App Notifications, Demo Seeder, Issues, Privacy & Terms Modals
+     13. Notifications, Demo Seeder, Issues, Privacy, Terms & Deep-Links
      ------------------------------------------------------------------------ */
   async function refreshNotificationBadge() {
     const badge = $("notif-count-badge");
@@ -2424,12 +2762,6 @@
       "Report an Issue or Feedback",
       '<form id="form-modal-issue">' +
         '  <div class="form-group">' +
-        '    <label for="iss-name">Your Name</label>' +
-        '    <input id="iss-name" type="text" value="' +
-        escapeHtml((state.user && state.user.name) || "") +
-        '" placeholder="Optional" />' +
-        "  </div>" +
-        '  <div class="form-group">' +
         '    <label for="iss-desc">Describe the Issue *</label>' +
         '    <textarea id="iss-desc" required minlength="5" placeholder="Tell us any difficulty you experienced..."></textarea>' +
         "  </div>" +
@@ -2446,7 +2778,7 @@
           await apiFetch("/api/hub/issues", {
             method: "POST",
             body: {
-              reporter_name: $("iss-name").value.trim() || "Redobin User",
+              reporter_name: (state.user && state.user.name) || "Redobin User",
               description: $("iss-desc").value.trim(),
             },
           });
@@ -2464,10 +2796,9 @@
     openModal(
       "Privacy Policy",
       '<div style="font-size:0.88rem;color:var(--text-muted);display:flex;flex-direction:column;gap:0.7rem;">' +
-        "<p><strong>1. Consent-First Location Privacy:</strong> Browser geolocation is requested only with your explicit consent to calculate approximate 5–20 km Haversine distances.</p>" +
-        "<p><strong>2. Public Donor Protection:</strong> Redobin never exposes donors’ exact residential addresses, exact GPS coordinates, or raw phone numbers in public donor listings or map pins.</p>" +
-        "<p><strong>3. Password &amp; Session Security:</strong> Passwords are hashed server-side using Argon2id and never stored or echoed in plaintext. Sessions can be revoked anytime via Log Out.</p>" +
-        "<p><strong>4. Voluntary Control:</strong> Donors can pause availability or revoke WhatsApp contact consent at any time from their Donor Dashboard.</p>" +
+        "<p><strong>1. Local Laptop Storage &amp; 24h+ Cache:</strong> Your account data is persisted in your local SQLite database and cached locally for at least 24 hours after closing—passwords are never cached.</p>" +
+        "<p><strong>2. Public Donor Protection:</strong> Redobin never exposes donors’ exact residential addresses, exact GPS coordinates, or raw +91 mobile numbers publicly.</p>" +
+        "<p><strong>3. Password &amp; Session Security:</strong> Passwords are hashed server-side using Argon2id. Sessions can be revoked anytime via Log Out.</p>" +
         "</div>"
     );
   }
@@ -2477,16 +2808,12 @@
     openModal(
       "Terms and Conditions",
       '<div style="font-size:0.88rem;color:var(--text-muted);display:flex;flex-direction:column;gap:0.7rem;">' +
-        "<p><strong>1. Non-Commercial Voluntary Platform:</strong> Redobin connects patients needing blood with unpaid, voluntary donors. Buying or selling blood is strictly prohibited.</p>" +
-        "<p><strong>2. Medical Screening Authority:</strong> Blood-group matching on Redobin is preliminary. Licensed hospital clinicians and blood banks hold sole authority to test, crossmatch, and clear any donation.</p>" +
-        "<p><strong>3. Respectful Communication:</strong> Users agree to contact donors solely for genuine hospital-verified transfusion needs and never harass or spam volunteers.</p>" +
+        "<p><strong>1. Non-Commercial Voluntary Platform:</strong> Redobin connects patients needing blood in India (+91) with unpaid, voluntary donors.</p>" +
+        "<p><strong>2. Medical Screening Authority:</strong> Blood-group matching on Redobin is preliminary. Licensed hospital clinicians hold sole authority to crossmatch and clear any donation.</p>" +
         "</div>"
     );
   }
 
-  /* ------------------------------------------------------------------------
-     13. WhatsApp Deep-Link Responder (/?respond=<req>&donor=<donor>)
-     ------------------------------------------------------------------------ */
   async function checkDeepLinkResponder() {
     const params = new URLSearchParams(window.location.search);
     const reqId = params.get("respond");
@@ -2544,7 +2871,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     14. Global Event Wiring & App Initialization
+     14. Global Event Wiring & Instant Cache-First Boot
      ------------------------------------------------------------------------ */
   function bindGlobalShellEvents() {
     if ($("btn-open-drawer")) $("btn-open-drawer").addEventListener("click", openDrawer);
@@ -2597,7 +2924,6 @@
       });
     }
 
-    // Seed Demo Donors Near Current Location
     if ($("drawer-seed-demo")) {
       $("drawer-seed-demo").addEventListener("click", async function () {
         closeDrawer();
@@ -2629,7 +2955,6 @@
     if ($("drawer-open-terms")) $("drawer-open-terms").addEventListener("click", openTermsModal);
     if ($("footer-terms-btn")) $("footer-terms-btn").addEventListener("click", openTermsModal);
 
-    // Wire all [data-nav] elements across Navbar, Drawer, Hero Cards, and Footer
     const navTriggers = document.querySelectorAll("[data-nav]");
     for (let i = 0; i < navTriggers.length; i++) {
       navTriggers[i].addEventListener("click", function () {
@@ -2639,13 +2964,13 @@
     }
   }
 
-  // Expose key helpers for inspection and test suite compatibility
   window.toggleBloodWaveTheme = toggleBloodWaveTheme;
   window.loadDonorDashboard = loadDonorDashboard;
 
   async function bootRedobinApp() {
     initThemeEngine();
     initPullToRefresh();
+    bindCacheLifecycleHooks();
     bindGlobalShellEvents();
     bindAuthForms();
     bindEmergencyRequestControls();
@@ -2653,7 +2978,19 @@
     bindDonorSectionControls();
     bindDeepLinkButtons();
 
-    // Ensure baseline seeded database exists on fresh instance
+    // 1. Hydrate immediately from 24h+ local laptop cache if present
+    const cachedReady = await hydrateFromLaptopCache();
+    if (cachedReady) {
+      syncAuthVisibility();
+      showOnlySection("view-home");
+      if (state.dashboardSnapshot) renderDashboardPayload(state.dashboardSnapshot);
+      const welcomeEl = $("dashboard-welcome-heading");
+      if (welcomeEl && state.user) {
+        welcomeEl.textContent = "Welcome back, " + state.user.name + "!";
+      }
+    }
+
+    // 2. Ensure baseline seeded database exists on local laptop SQLite
     try {
       await apiFetch("/api/hub/generate-demo", { method: "POST", body: { mode: "ensure" } });
     } catch (_e) {
@@ -2663,6 +3000,7 @@
     const handledDeepLink = await checkDeepLinkResponder();
     if (handledDeepLink) return;
 
+    // 3. Verify & sync live SQLite session
     const restored = await loadAuthenticatedSession();
     if (restored) {
       await requestBrowserGeolocation(false);

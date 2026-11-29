@@ -53,6 +53,8 @@ def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
         assert "Redobin" in index_res.text
         assert "blood-theme-switch" in index_res.text
         assert "blood-wave-sweep" in index_res.text
+        assert "auth-blood-sack-loader" in index_res.text
+        assert "phone-prefix-91" in index_res.text
         assert "API Docs" not in index_res.text
         assert "SQLite Ready" not in index_res.text
         assert "/static/app.js" in index_res.text
@@ -61,8 +63,9 @@ def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
         css_res = client.get("/static/styles.css")
         assert css_res.status_code == 200
         assert "--primary: #C62828" in css_res.text
-        assert "--bg: #FAFAFA" in css_res.text
+        assert "--bg: #d02f3c" in css_res.text
         assert "--bg: #260509" in css_res.text
+        assert "blood-sack-loader" in css_res.text
         assert "dragging-knob" in css_res.text
         assert "sweep-wave-right" in css_res.text
         assert emoji_pattern.findall(css_res.text) == []
@@ -71,6 +74,8 @@ def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
         assert js_res.status_code == 200
         assert "wavePhysicsEngine" in js_res.text
         assert "toggleBloodWaveTheme" in js_res.text
+        assert "runWithBloodSackLoader" in js_res.text
+        assert "LAPTOP_CACHE_KEY" in js_res.text
         assert "setPointerCapture" in js_res.text
         assert "loadDonorDashboard" in js_res.text
         assert emoji_pattern.findall(js_res.text) == []
@@ -618,6 +623,122 @@ def test_platform_signup_10_field_request_tracking_find_donors_whatsapp_and_badg
         dash = client.get("/api/platform/dashboard").json()
         assert dash["stats"]["fulfilled_requests"] == 1
         assert dash["stats"]["total_registered_donors"] == 1
+
+
+def test_india_91_binary_gender_24h_session_auto_hospital_and_saved_profile_request(
+    temp_db_path: Path,
+) -> None:
+    settings = Settings(app_env="testing", database_path=temp_db_path)
+    with TestClient(create_app(settings)) as client:
+        # 1. Non-binary / missing gender & non-10-digit mobile are rejected on platform signup
+        bad_gender = client.post(
+            "/api/platform/signup",
+            json={
+                "name": "Invalid Gender User",
+                "email": "badg@example.com",
+                "phone": "9876543210",
+                "password": TEST_PW,
+                "confirm_password": TEST_PW,
+                "age": 23,
+                "gender": "other",
+                "blood_group": "B+",
+                "city": "Mumbai",
+                "location_consent": True,
+            },
+        )
+        assert bad_gender.status_code == 422
+
+        bad_phone = client.post(
+            "/api/platform/signup",
+            json={
+                "name": "Bad Phone User",
+                "email": "badp@example.com",
+                "phone": "+14155550199",
+                "password": TEST_PW,
+                "confirm_password": TEST_PW,
+                "age": 23,
+                "gender": "male",
+                "blood_group": "B+",
+                "city": "Mumbai",
+                "location_consent": True,
+            },
+        )
+        assert bad_phone.status_code == 422
+
+        # 2. Valid 10-digit Indian mobile auto-normalizes to +91 and issues >=24h session
+        signup = client.post(
+            "/api/platform/signup",
+            json={
+                "name": "Kavya Nair",
+                "email": "kavya@example.com",
+                "phone": "9845012345",
+                "password": TEST_PW,
+                "confirm_password": TEST_PW,
+                "age": 26,
+                "gender": "female",
+                "blood_group": "B+",
+                "city": "Bengaluru",
+                "location_consent": True,
+                "latitude": 12.9716,
+                "longitude": 77.5946,
+            },
+        )
+        assert signup.status_code == 201
+        s_body = signup.json()
+        assert s_body["expires_in"] >= 86400  # >= 24 hours
+        assert s_body["user"]["phone"] == "+919845012345"
+        assert s_body["user"]["phone_digits"] == "9845012345"
+        assert s_body["user"]["age"] == 26
+        assert s_body["user"]["gender"] == "female"
+        hdr = {"Authorization": f"Bearer {s_body['access_token']}"}
+
+        # 3. Auto-suggest nearest hospital endpoint works without manual input
+        sug = client.get("/api/platform/suggest-hospital?latitude=12.9716&longitude=77.5946")
+        assert sug.status_code == 200
+        assert sug.json()["suggested"] is not None
+
+        # 4. Submit emergency request sending ONLY packs + coordinates (saved login info + auto hospital + auto description)
+        er = client.post(
+            "/api/platform/emergency-requests",
+            headers=hdr,
+            json={
+                "units_needed": 4,
+                "latitude": 12.9716,
+                "longitude": 77.5946,
+            },
+        )
+        assert er.status_code == 201
+        er_data = er.json()
+        req_card = er_data["request"]
+        assert req_card["patient_name"] == "Kavya Nair"
+        assert req_card["patient_age"] == 26
+        assert req_card["patient_gender"] == "female"
+        assert req_card["blood_group"] == "B+"
+        assert req_card["units_needed"] == 4
+        assert "Kavya Nair" in req_card["emergency_description"]
+        assert "4 pack(s)" in req_card["emergency_description"]
+        assert "B+" in req_card["emergency_description"]
+        assert "26 yrs" in req_card["emergency_description"]
+        assert "Female" in req_card["emergency_description"]
+
+        # 5. One-tap donor activation also reuses saved login details without asking again
+        don = client.post(
+            "/api/platform/donor-register",
+            headers=hdr,
+            json={
+                "latitude": 12.9720,
+                "longitude": 77.5950,
+                "available": True,
+                "contact_consent": True,
+            },
+        )
+        assert don.status_code == 200
+        dd = client.get("/api/platform/donor-dashboard", headers=hdr).json()
+        assert dd["registered"] is True
+        assert dd["profile"]["full_name"] == "Kavya Nair"
+        assert dd["profile"]["blood_group"] == "B+"
+        assert dd["profile"]["gender"] == "female"
+
 
 
 

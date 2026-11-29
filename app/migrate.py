@@ -15,6 +15,7 @@ _TABLE_ADDITIVE_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
         ("failed_login_attempts", "INTEGER NOT NULL DEFAULT 0"),
         ("locked_until", "DATETIME"),
         ("last_login_at", "DATETIME"),
+        ("age", "INTEGER"),
         ("gender", "VARCHAR(20)"),
         ("blood_group", "VARCHAR(5)"),
         ("city", "VARCHAR(100)"),

@@ -273,12 +273,12 @@
             </div>
             <label class="checkbox-row">
               <input id="login-remember" type="checkbox" checked />
-              <span>Keep me signed in and grant browser location access to find nearby 5 km donors.</span>
+              <span>Keep my session &amp; local cache saved on this laptop (24+ hours after closing) and allow 5 km matching.</span>
             </label>
             <button id="btn-login-submit" type="submit" class="btn btn-primary btn-block">Sign In to Redobin</button>
           </form>
 
-          <!-- Sign-Up Form (Section 3: Full Name, Email, Phone, Password, Gender, Blood Group, City, Location Consent) -->
+          <!-- Sign-Up Form (Saved once at registration: Name, +91 Mobile, Age, Male/Female Gender, Blood Group, City) -->
           <form id="form-signup" class="hidden">
             <div class="form-row">
               <div class="form-group">
@@ -293,8 +293,11 @@
 
             <div class="form-row">
               <div class="form-group">
-                <label for="su-phone">Phone Number (with Country Code) *</label>
-                <input id="su-phone" type="tel" required placeholder="+919876543210" />
+                <label for="su-phone">Indian Mobile Number (+91 Fixed) *</label>
+                <div class="phone-india-group">
+                  <span class="phone-prefix-91">+91</span>
+                  <input id="su-phone" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required placeholder="9876543210" />
+                </div>
               </div>
               <div class="form-group">
                 <label for="su-city">City *</label>
@@ -317,13 +320,30 @@
                 </select>
               </div>
               <div class="form-group">
-                <label for="su-gender">Gender (Optional)</label>
-                <select id="su-gender">
-                  <option value="">Prefer not to say</option>
-                  <option value="male">Male</option>
-                  <option value="female">Female</option>
-                  <option value="other">Other</option>
-                </select>
+                <label>Age *</label>
+                <input id="su-age" type="hidden" value="24" />
+                <div class="count-stepper" role="group" aria-label="User Age">
+                  <button id="su-age-dec" type="button" class="stepper-btn" aria-label="Decrease Age">-</button>
+                  <div class="stepper-value-wrap">
+                    <span id="su-age-display" class="stepper-number">24</span>
+                    <span class="stepper-unit">yrs</span>
+                  </div>
+                  <button id="su-age-inc" type="button" class="stepper-btn" aria-label="Increase Age">+</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>Gender (Required) *</label>
+              <div class="gender-binary-group">
+                <label class="gender-radio-label">
+                  <input type="radio" name="su-gender-radio" value="male" checked required />
+                  <span>Male</span>
+                </label>
+                <label class="gender-radio-label">
+                  <input type="radio" name="su-gender-radio" value="female" required />
+                  <span>Female</span>
+                </label>
               </div>
             </div>
 
@@ -374,6 +394,46 @@
               </div>
               <button type="submit" class="btn btn-primary btn-block">Update Password</button>
             </form>
+          </div>
+
+          <!-- Blood-Sack Refill Authentication Loading Meter (Zero Emojis) -->
+          <div id="auth-blood-sack-loader" class="blood-sack-loader hidden" aria-live="polite">
+            <div class="blood-sack-stage">
+              <svg class="blood-sack-svg" viewBox="0 0 110 150" aria-hidden="true">
+                <defs>
+                  <clipPath id="blood-sack-clip">
+                    <rect x="20" y="28" width="70" height="98" rx="18"></rect>
+                  </clipPath>
+                  <linearGradient id="sack-blood-grad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#EF5350"></stop>
+                    <stop offset="100%" stop-color="#9A1118"></stop>
+                  </linearGradient>
+                </defs>
+                <!-- Top Hanger Loop & Medical Ports -->
+                <path d="M46 14 A9 9 0 0 1 64 14" fill="none" stroke="var(--primary)" stroke-width="3"></path>
+                <rect x="34" y="18" width="8" height="12" rx="2" fill="var(--border-strong)"></rect>
+                <rect x="68" y="18" width="8" height="12" rx="2" fill="var(--border-strong)"></rect>
+                <!-- Blood Sack Empty Chamber -->
+                <rect x="20" y="28" width="70" height="98" rx="18" fill="#FFF2F4" stroke="var(--primary)" stroke-width="2.6"></rect>
+                <!-- Rising Liquid Blood Inside Sack -->
+                <g clip-path="url(#blood-sack-clip)">
+                  <path id="sack-liquid-wave" d="M15,126 L100,126 L100,132 L15,132 Z" fill="url(#sack-blood-grad)"></path>
+                </g>
+                <!-- Volume Scale Graduation Marks -->
+                <line x1="74" y1="52" x2="84" y2="52" stroke="var(--primary)" stroke-width="1.6" opacity="0.65"></line>
+                <line x1="70" y1="77" x2="84" y2="77" stroke="var(--primary)" stroke-width="1.6" opacity="0.65"></line>
+                <line x1="74" y1="102" x2="84" y2="102" stroke="var(--primary)" stroke-width="1.6" opacity="0.65"></line>
+                <!-- Bottom IV Outlet Tube -->
+                <rect x="51" y="126" width="8" height="16" rx="3" fill="var(--primary)"></rect>
+              </svg>
+              <div class="sack-readout">
+                <div id="sack-pct-text" class="sack-pct-num">0%</div>
+                <div id="sack-eta-text" class="sack-eta-label">Refilling blood sack...</div>
+              </div>
+            </div>
+            <div class="sack-progress-track">
+              <div id="sack-progress-fill" class="sack-progress-fill"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -458,12 +518,12 @@
 
         <!-- ACTIVE EMERGENCY REQUESTS FEED -->
         <div style="margin-bottom:2.2rem;">
-          <div class="section-header">
+          <div class="section-header on-bg-heading">
             <div>
               <h2>Active Emergency Requests</h2>
               <p class="section-sub">Live transfusion requests submitted on Redobin.</p>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" data-nav="request-blood">New Request</button>
+            <button type="button" class="btn btn-outline btn-sm" data-nav="request-blood">New Request</button>
           </div>
           <div id="dashboard-active-requests" class="grid-2"></div>
         </div>
@@ -541,7 +601,7 @@
           </div>
 
           <div>
-            <h2 style="margin-bottom:0.8rem;">Frequently Asked Questions</h2>
+            <h2 class="on-bg-heading" style="margin-bottom:0.8rem;">Frequently Asked Questions</h2>
             <details class="faq-item">
               <summary><span>How does the platform work?</span><span>+</span></summary>
               <div class="faq-body">Requesters post verified hospital blood needs, and Redobin matches consenting, compatible donors within a 5–20 km radius for direct coordination.</div>
@@ -578,96 +638,51 @@
         </div>
       </section>
 
-      <!-- ==================== VIEW 3: REQUEST BLOOD & TRACKING (SECTIONS 5 & 10) ==================== -->
+      <!-- ==================== VIEW 3: REQUEST BLOOD & TRACKING (AUTO-SUGGESTED HOSPITAL & SAVED LOGIN DATA) ==================== -->
       <section id="view-request-blood" class="hidden">
         <div class="grid-2" style="align-items:start;">
           <div class="card">
-            <h2>Emergency Blood Request Form</h2>
-            <p class="section-sub" style="margin-bottom:1.1rem;">
-              Provide complete patient and hospital details to alert compatible nearby donors.
+            <h2>Instant Emergency Blood Request</h2>
+            <p class="section-sub" style="margin-bottom:1rem;">
+              Your profile details from login are already saved. Choose how many packs you need—Redobin suggests the nearest facility and builds your summary automatically.
             </p>
 
+            <!-- Saved User Details Strip (Never Asked Again) -->
+            <div id="er-saved-profile-strip" class="saved-user-strip"></div>
+
+            <!-- Auto-Suggested Nearest Hospital / Blood Bank -->
+            <div id="er-suggested-hosp-box" class="suggested-hosp-banner">
+              <div>
+                <span class="pill pill-verified" style="margin-bottom:0.3rem;">Auto-Suggested Nearest Facility</span>
+                <h4 id="er-suggested-hosp-name" style="margin:0.15rem 0;">Locating nearest hospital...</h4>
+                <span id="er-suggested-hosp-meta" style="font-size:0.8rem;color:var(--text-muted);">Using your location</span>
+              </div>
+              <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+                <button id="btn-er-cycle-hosp" type="button" class="btn btn-outline btn-sm">Next Suggestion</button>
+                <button id="btn-er-detect-gps" type="button" class="btn btn-outline btn-sm">Refresh GPS</button>
+              </div>
+            </div>
+
             <form id="form-emergency-detailed">
-              <div class="form-row">
-                <div class="form-group">
-                  <label for="er-patient-name">1. Patient’s Name *</label>
-                  <input id="er-patient-name" type="text" required placeholder="Full patient name" />
-                </div>
-                <div class="form-group">
-                  <label for="er-patient-age">2. Patient’s Age *</label>
-                  <input id="er-patient-age" type="number" min="0" max="120" required value="28" />
-                </div>
-              </div>
-
-              <div class="form-row-3">
-                <div class="form-group">
-                  <label for="er-patient-gender">3. Patient’s Gender *</label>
-                  <select id="er-patient-gender" required>
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label for="er-blood-group">4. Required Blood Group *</label>
-                  <select id="er-blood-group" required>
-                    <option value="A+">A+</option>
-                    <option value="A-">A-</option>
-                    <option value="B+">B+</option>
-                    <option value="B-">B-</option>
-                    <option value="AB+">AB+</option>
-                    <option value="AB-">AB-</option>
-                    <option value="O+" selected>O+</option>
-                    <option value="O-">O-</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label for="er-units">5. Units Required *</label>
-                  <input id="er-units" type="number" min="1" max="50" required value="2" />
+              <div class="form-group">
+                <label>Packs of Blood Needed</label>
+                <input id="er-units" type="hidden" value="2" />
+                <div class="count-stepper" role="group" aria-label="Packs of Blood Needed">
+                  <button id="er-packs-dec" type="button" class="stepper-btn" aria-label="Decrease Packs">-</button>
+                  <div class="stepper-value-wrap">
+                    <span id="er-packs-display" class="stepper-number">2</span>
+                    <span class="stepper-unit">pack(s)</span>
+                  </div>
+                  <button id="er-packs-inc" type="button" class="stepper-btn" aria-label="Increase Packs">+</button>
                 </div>
               </div>
 
               <div class="form-group">
-                <label for="er-hospital-select">6. Select Hospital *</label>
-                <select id="er-hospital-select" required>
-                  <option value="MANUAL">Hospital not listed — Enter manually below</option>
-                </select>
+                <label>Auto-Generated Emergency Summary</label>
+                <div id="er-auto-description-preview" class="summary-pre" style="margin:0.25rem 0 0;"></div>
               </div>
 
-              <div id="er-manual-hosp-wrap" class="form-group">
-                <label for="er-hospital-manual">Hospital Name (Manual Entry) *</label>
-                <input id="er-hospital-manual" type="text" placeholder="e.g. City Emergency Trauma Hospital" />
-              </div>
-
-              <div class="form-group">
-                <label for="er-hospital-location">7. Hospital Location / Address *</label>
-                <div style="display:flex;gap:0.5rem;margin-bottom:0.45rem;flex-wrap:wrap;">
-                  <input id="er-hospital-location" type="text" required placeholder="Street, Area, City" style="flex:1;min-width:200px;" />
-                  <button id="btn-er-detect-gps" type="button" class="btn btn-outline btn-sm">Detect Location</button>
-                </div>
-                <div class="form-row">
-                  <input id="er-lat" type="number" step="any" required value="12.9716" aria-label="Hospital Latitude" />
-                  <input id="er-lon" type="number" step="any" required value="77.5946" aria-label="Hospital Longitude" />
-                </div>
-              </div>
-
-              <div class="form-row">
-                <div class="form-group">
-                  <label for="er-phone">8. Contact Phone Number *</label>
-                  <input id="er-phone" type="tel" required placeholder="+919876543210" />
-                </div>
-                <div class="form-group">
-                  <label for="er-required-at">10. Required Date &amp; Time *</label>
-                  <input id="er-required-at" type="datetime-local" required />
-                </div>
-              </div>
-
-              <div class="form-group">
-                <label for="er-description">9. Emergency Description *</label>
-                <textarea id="er-description" required placeholder="Briefly describe surgery, trauma, or ward details..."></textarea>
-              </div>
-
-              <div style="display:flex;gap:0.65rem;flex-wrap:wrap;">
+              <div style="display:flex;gap:0.65rem;flex-wrap:wrap;margin-top:1rem;">
                 <button type="submit" class="btn btn-primary" style="flex:1;">Submit Emergency Request</button>
                 <button id="btn-quick-7km-bank-check" type="button" class="btn btn-outline">Check 7 km Blood Banks First</button>
               </div>
@@ -765,7 +780,7 @@
           </div>
 
           <div>
-            <div class="section-header">
+            <div class="section-header on-bg-heading">
               <h3 id="fd-results-title">Matching Donors</h3>
               <span id="fd-compat-label" class="pill pill-verified">Compatible: O-, O+</span>
             </div>
@@ -849,73 +864,28 @@
           </div>
         </div>
 
-        <!-- DONATE YOUR BLOOD FORM (SECTION 8) -->
-        <div id="subview-donor-register" class="card hidden" style="max-width:760px;">
-          <h2>Donate Your Blood — Donor Registration</h2>
-          <p class="section-sub">Join the voluntary 5 km emergency donor network. You can pause or deactivate availability anytime.</p>
+        <!-- DONATE YOUR BLOOD FORM (USES SAVED LOGIN DETAILS AUTOMATICALLY) -->
+        <div id="subview-donor-register" class="card hidden" style="max-width:720px;">
+          <h2>Donate Your Blood — One-Tap Donor Activation</h2>
+          <p class="section-sub">Your saved login details (Name, Age, Gender, Blood Group, +91 Mobile) are used automatically—no need to enter them again.</p>
 
           <div class="medical-notice">
             <strong>Eligibility Reminder:</strong> Registering here indicates willingness to be contacted. Licensed hospital staff must assess your hemoglobin, blood pressure, medical history, and eligibility before any donation.
           </div>
 
+          <div id="ds-saved-profile-strip" class="saved-user-strip"></div>
+
           <form id="form-donor-section">
             <div class="form-row">
               <div class="form-group">
-                <label for="ds-name">Full Name *</label>
-                <input id="ds-name" type="text" required />
-              </div>
-              <div class="form-group">
-                <label for="ds-age">Age (18–65) *</label>
-                <input id="ds-age" type="number" min="18" max="65" required value="25" />
-              </div>
-            </div>
-
-            <div class="form-row-3">
-              <div class="form-group">
-                <label for="ds-blood">Blood Group *</label>
-                <select id="ds-blood" required>
-                  <option value="O+">O+</option>
-                  <option value="O-">O-</option>
-                  <option value="A+">A+</option>
-                  <option value="A-">A-</option>
-                  <option value="B+">B+</option>
-                  <option value="B-">B-</option>
-                  <option value="AB+">AB+</option>
-                  <option value="AB-">AB-</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="ds-gender">Gender (Optional)</label>
-                <select id="ds-gender">
-                  <option value="male">Male</option>
-                  <option value="female">Female</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="ds-last-don">Last Blood Donation Date</label>
+                <label for="ds-last-don">Last Blood Donation Date (If Any)</label>
                 <input id="ds-last-don" type="date" />
               </div>
-            </div>
-
-            <div class="form-row">
               <div class="form-group">
-                <label for="ds-phone">Phone / WhatsApp Number *</label>
-                <input id="ds-phone" type="tel" required placeholder="+919876543210" />
-              </div>
-              <div class="form-group">
-                <label for="ds-city">City *</label>
-                <input id="ds-city" type="text" required placeholder="Bengaluru" />
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label>Approximate Location (Never Shown Exactly in Public)</label>
-              <div style="display:flex;gap:0.5rem;margin-bottom:0.45rem;">
-                <button id="btn-ds-gps" type="button" class="btn btn-outline btn-sm">Use Browser Location</button>
-              </div>
-              <div class="form-row">
-                <input id="ds-lat" type="number" step="any" required value="12.9716" />
-                <input id="ds-lon" type="number" step="any" required value="77.5946" />
+                <label>Approximate Donor Location</label>
+                <button id="btn-ds-gps" type="button" class="btn btn-outline btn-block">Refresh Browser GPS</button>
+                <input id="ds-lat" type="hidden" value="12.9716" />
+                <input id="ds-lon" type="hidden" value="77.5946" />
               </div>
             </div>
 
@@ -926,10 +896,10 @@
 
             <label class="checkbox-row">
               <input id="ds-consent" type="checkbox" checked required />
-              <span>I consent to receive emergency alerts and allow requesters to contact me via WhatsApp.</span>
+              <span>I consent to receive emergency alerts and allow requesters to contact me via WhatsApp (+91).</span>
             </label>
 
-            <button type="submit" class="btn btn-success btn-block">REGISTER AS DONOR</button>
+            <button type="submit" class="btn btn-success btn-block">ACTIVATE / SAVE DONOR PROFILE</button>
           </form>
         </div>
       </section>
@@ -986,14 +956,14 @@
         </div>
       </section>
 
-      <!-- ==================== VIEW 7: USER PROFILE EDITOR (SECTION 3) ==================== -->
+      <!-- ==================== VIEW 7: USER PROFILE EDITOR (SAVED ON LAPTOP + 24H CACHE) ==================== -->
       <section id="view-profile" class="card hidden" style="max-width:680px;margin:0 auto;">
         <h2>My Account Profile</h2>
-        <p class="section-sub" style="margin-bottom:1.15rem;">Update your personal contact details, city, blood group, and location consent.</p>
+        <p class="section-sub" style="margin-bottom:1.15rem;">Saved locally on your laptop and cached for 24+ hours after closing so you never need to re-enter your details.</p>
         <form id="form-edit-profile">
           <div class="form-row">
             <div class="form-group">
-              <label for="pf-name">Full Name</label>
+              <label for="pf-name">Full Name *</label>
               <input id="pf-name" type="text" required />
             </div>
             <div class="form-group">
@@ -1003,18 +973,21 @@
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label for="pf-phone">Phone Number</label>
-              <input id="pf-phone" type="tel" required />
+              <label for="pf-phone">Indian Mobile Number (+91 Fixed) *</label>
+              <div class="phone-india-group">
+                <span class="phone-prefix-91">+91</span>
+                <input id="pf-phone" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required placeholder="9876543210" />
+              </div>
             </div>
             <div class="form-group">
-              <label for="pf-city">City</label>
-              <input id="pf-city" type="text" />
+              <label for="pf-city">City *</label>
+              <input id="pf-city" type="text" required />
             </div>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label for="pf-blood">Blood Group</label>
-              <select id="pf-blood">
+              <label for="pf-blood">Blood Group *</label>
+              <select id="pf-blood" required>
                 <option value="O+">O+</option>
                 <option value="O-">O-</option>
                 <option value="A+">A+</option>
@@ -1026,13 +999,29 @@
               </select>
             </div>
             <div class="form-group">
-              <label for="pf-gender">Gender</label>
-              <select id="pf-gender">
-                <option value="">Prefer not to say</option>
-                <option value="male">Male</option>
-                <option value="female">Female</option>
-                <option value="other">Other</option>
-              </select>
+              <label>Age *</label>
+              <input id="pf-age" type="hidden" value="24" />
+              <div class="count-stepper" role="group" aria-label="Profile Age">
+                <button id="pf-age-dec" type="button" class="stepper-btn" aria-label="Decrease Age">-</button>
+                <div class="stepper-value-wrap">
+                  <span id="pf-age-display" class="stepper-number">24</span>
+                  <span class="stepper-unit">yrs</span>
+                </div>
+                <button id="pf-age-inc" type="button" class="stepper-btn" aria-label="Increase Age">+</button>
+              </div>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Gender (Required) *</label>
+            <div class="gender-binary-group">
+              <label class="gender-radio-label">
+                <input type="radio" name="pf-gender-radio" value="male" checked required />
+                <span>Male</span>
+              </label>
+              <label class="gender-radio-label">
+                <input type="radio" name="pf-gender-radio" value="female" required />
+                <span>Female</span>
+              </label>
             </div>
           </div>
           <label class="checkbox-row">

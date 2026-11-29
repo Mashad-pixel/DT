@@ -115,6 +115,7 @@ class User(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    age: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     gender: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     blood_group: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)
     city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
