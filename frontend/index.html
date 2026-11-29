@@ -13,6 +13,16 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <!-- Full-Viewport Liquid Blood-Wave Theme Sweep Overlay -->
+  <div id="blood-wave-sweep" class="blood-wave-sweep" aria-hidden="true">
+    <div class="blood-wave-curtain">
+      <div class="blood-wave-curtain-body"></div>
+      <svg class="blood-wave-curtain-edge" viewBox="0 0 90 400" preserveAspectRatio="none">
+        <path d="M0,0 L42,0 C88,65 8,135 58,200 C95,265 12,335 48,400 L0,400 Z"></path>
+      </svg>
+    </div>
+  </div>
+
   <!-- Custom Long-Drag Pull-to-Refresh Pill -->
   <div id="ptr-indicator" class="ptr-indicator">Pull further down to refresh...</div>
 
@@ -21,40 +31,94 @@
   <aside id="settings-drawer" class="settings-drawer" aria-label="Settings Menu">
     <div class="drawer-header">
       <h3>Redobin Settings</h3>
-      <button id="btn-close-drawer" type="button" class="icon-btn" aria-label="Close Settings">✕</button>
+      <button id="btn-close-drawer" type="button" class="icon-btn" aria-label="Close Settings">
+        <svg class="svg-icon" viewBox="0 0 24 24">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
     </div>
 
     <div class="drawer-list">
-      <button id="drawer-theme-toggle" type="button" class="drawer-item">
-        <span>🌓 Theme Mode</span>
-        <span id="theme-status-label" class="theme-pill">Light</span>
-      </button>
+      <!-- Animated Liquid Blood-Wave Colour Theme Switch -->
+      <div class="drawer-theme-row">
+        <div class="drawer-theme-meta">
+          <strong>Colour Theme</strong>
+          <span id="theme-status-label">Cream Light</span>
+        </div>
+        <button
+          id="drawer-theme-toggle"
+          type="button"
+          class="blood-theme-switch"
+          aria-label="Toggle Creamy Light or Dark Blood Wave Theme"
+        >
+          <span class="blood-switch-liquid">
+            <span class="blood-liquid-core"></span>
+            <svg class="blood-liquid-wave back" viewBox="0 0 24 80" preserveAspectRatio="none">
+              <path d="M0,0 L12,0 C24,14 2,28 15,40 C24,52 3,66 13,80 L0,80 Z"></path>
+            </svg>
+            <svg class="blood-liquid-wave" viewBox="0 0 24 80" preserveAspectRatio="none">
+              <path d="M0,0 L10,0 C23,13 1,27 14,40 C23,53 2,67 12,80 L0,80 Z"></path>
+            </svg>
+          </span>
+          <span class="blood-switch-knob"></span>
+        </button>
+      </div>
 
       <button id="drawer-open-demo" type="button" class="drawer-item">
-        <span>🧪 Generate Fake Demo Data</span>
-        <span>›</span>
+        <span class="drawer-item-label">
+          <svg class="svg-icon" viewBox="0 0 24 24">
+            <path d="M10 2v7.31l-4.89 8.15A2 2 0 0 0 6.83 20.5h10.34a2 2 0 0 0 1.72-3.04L14 9.31V2"></path>
+            <line x1="8.5" y1="2" x2="15.5" y2="2"></line>
+          </svg>
+          <span>Generate Fake Demo Data</span>
+        </span>
+        <svg class="svg-icon sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
       </button>
 
       <button id="drawer-open-issues" type="button" class="drawer-item">
-        <span>💬 Issues &amp; Feedback</span>
-        <span>›</span>
+        <span class="drawer-item-label">
+          <svg class="svg-icon" viewBox="0 0 24 24">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span>Issues &amp; Feedback</span>
+        </span>
+        <svg class="svg-icon sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
       </button>
 
       <button id="drawer-open-privacy" type="button" class="drawer-item">
-        <span>🔒 Privacy Policy</span>
-        <span>›</span>
+        <span class="drawer-item-label">
+          <svg class="svg-icon" viewBox="0 0 24 24">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+          <span>Privacy Policy</span>
+        </span>
+        <svg class="svg-icon sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
       </button>
 
       <button id="drawer-open-terms" type="button" class="drawer-item">
-        <span>📄 Terms &amp; Conditions</span>
-        <span>›</span>
+        <span class="drawer-item-label">
+          <svg class="svg-icon" viewBox="0 0 24 24">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+          </svg>
+          <span>Terms &amp; Conditions</span>
+        </span>
+        <svg class="svg-icon sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
       </button>
 
       <div style="flex:1;"></div>
 
       <button id="drawer-logout" type="button" class="drawer-item danger hidden">
-        <span>🚪 Log Out</span>
-        <span>›</span>
+        <span class="drawer-item-label">
+          <svg class="svg-icon" viewBox="0 0 24 24">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+          <span>Log Out</span>
+        </span>
       </button>
     </div>
   </aside>
@@ -62,8 +126,18 @@
   <!-- Ultra-Slim 52px Mobile Top App Bar -->
   <header class="appbar">
     <div class="appbar-left">
-      <button id="btn-open-drawer" type="button" class="icon-btn" aria-label="Open Settings">⚙</button>
-      <button id="btn-nav-back" type="button" class="icon-btn hidden" aria-label="Go Back">←</button>
+      <button id="btn-open-drawer" type="button" class="icon-btn" aria-label="Open Settings">
+        <svg class="svg-icon" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+      <button id="btn-nav-back" type="button" class="icon-btn hidden" aria-label="Go Back">
+        <svg class="svg-icon" viewBox="0 0 24 24">
+          <line x1="19" y1="12" x2="5" y2="12"></line>
+          <polyline points="12 19 5 12 12 5"></polyline>
+        </svg>
+      </button>
     </div>
 
     <div class="brand-center" id="brand-home-trigger">
@@ -72,6 +146,24 @@
     </div>
 
     <div class="appbar-right">
+      <!-- Compact Blood-Wave Colour Theme Icon in Header -->
+      <button
+        id="header-theme-toggle"
+        type="button"
+        class="blood-theme-switch compact"
+        aria-label="Toggle Creamy Light or Dark Theme"
+      >
+        <span class="blood-switch-liquid">
+          <span class="blood-liquid-core"></span>
+          <svg class="blood-liquid-wave back" viewBox="0 0 24 80" preserveAspectRatio="none">
+            <path d="M0,0 L12,0 C24,14 2,28 15,40 C24,52 3,66 13,80 L0,80 Z"></path>
+          </svg>
+          <svg class="blood-liquid-wave" viewBox="0 0 24 80" preserveAspectRatio="none">
+            <path d="M0,0 L10,0 C23,13 1,27 14,40 C23,53 2,67 12,80 L0,80 Z"></path>
+          </svg>
+        </span>
+        <span class="blood-switch-knob"></span>
+      </button>
       <span id="user-badge" class="avatar-pill hidden">User</span>
     </div>
   </header>
@@ -82,7 +174,12 @@
 
       <!-- ==================== SCREEN 0: LOCATION REFUSED EXIT GATE ==================== -->
       <section id="screen-location-exit" class="card hidden" style="text-align:center;padding:2rem 1.3rem;">
-        <div style="font-size:2.4rem;margin-bottom:0.5rem;">📍</div>
+        <div style="color:var(--red);margin-bottom:0.5rem;">
+          <svg class="svg-icon lg" viewBox="0 0 24 24">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+            <circle cx="12" cy="10" r="3"></circle>
+          </svg>
+        </div>
         <h2 style="color:var(--red);">Location Access Required</h2>
         <p class="subtext" style="margin-top:0.5rem;">
           You declined location permission. Redobin requires live location access at login to find blood banks within 7 km, donors within 5 km, and share coordinates when a donation is accepted.
@@ -98,7 +195,7 @@
         <div style="text-align:center;margin-bottom:1.1rem;">
           <div class="brand-drop" style="width:44px;height:44px;font-size:1.15rem;margin:0 auto 0.55rem;border-radius:13px;">R</div>
           <h1>Welcome to Redobin</h1>
-          <p class="subtext" style="margin-bottom:0;">Sign in once — we'll remember you on this device.</p>
+          <p class="subtext" style="margin-bottom:0;">Sign in once — we will remember you on this device.</p>
         </div>
 
         <div class="seg-tabs">
@@ -121,7 +218,7 @@
             <label for="signin-remember" style="margin:0;cursor:pointer;">Keep me signed in on this phone</label>
           </div>
           <p style="font-size:0.76rem;color:var(--text-soft);margin:0 0 0.85rem;">
-            📍 Location permission will be requested upon sign-in. Refusing location exits the session.
+            Location permission is requested upon sign-in. Refusing location exits the session.
           </p>
           <button id="btn-signin-submit" type="submit" class="btn btn-red btn-block">
             Allow Location &amp; Sign In
@@ -170,13 +267,13 @@
 
         <div style="margin-bottom:0.9rem;">
           <h2 id="home-greeting" style="margin:0 0 0.15rem;font-size:1.22rem;">Hello</h2>
-          <span id="home-coords-caption" style="font-size:0.78rem;color:var(--text-soft);">📍 Live GPS active</span>
+          <span id="home-coords-caption" style="font-size:0.78rem;color:var(--text-soft);">Live GPS active</span>
         </div>
 
         <!-- RED Emergency Ask for Blood Primary Tab -->
         <button id="btn-go-emergency" type="button" class="emergency-hero-btn">
           <span class="emergency-hero-tag">Urgent Priority</span>
-          <span class="emergency-hero-title">🚨 Emergency Ask for Blood</span>
+          <span class="emergency-hero-title">Emergency Ask for Blood</span>
           <span class="emergency-hero-desc">
             Checks blood banks within 7 km first, then connects you directly to compatible donors within 5 km via WhatsApp.
           </span>
@@ -185,16 +282,18 @@
         <!-- Donate Blood Secondary Tab -->
         <button id="btn-go-donate" type="button" class="donate-tile-btn">
           <div>
-            <strong>🩸 Donate Blood</strong>
+            <strong>Donate Blood</strong>
             <span>Register as a nearby donor or respond to incoming emergency needs.</span>
           </div>
-          <span style="font-size:1.3rem;color:var(--red);font-weight:800;">›</span>
+          <svg class="svg-icon" style="color:var(--red);" viewBox="0 0 24 24">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
         </button>
       </section>
 
       <!-- ==================== SCREEN 3: EMERGENCY STEP 1 (PATIENT DETAILS -> 7KM BANKS) ==================== -->
       <section id="screen-ask-step1" class="card hidden">
-        <h2>🚨 Emergency Ask for Blood</h2>
+        <h2>Emergency Ask for Blood</h2>
         <p class="subtext">Enter patient details. Redobin will search nearby blood banks within a 7 km radius first.</p>
 
         <form id="form-emergency-step1">
@@ -255,7 +354,7 @@
         <div class="escalation-footer-card">
           <p id="rotating-question-text" class="rotating-question">Couldn't find bank nearby ?</p>
           <button id="btn-escalate-to-donors-page" type="button" class="btn btn-red btn-block">
-            Request Nearby Donors Instead →
+            Request Nearby Donors Instead
           </button>
         </div>
       </section>
@@ -291,7 +390,7 @@
         <div id="live-session-map-wrap" class="hidden">
           <div id="live-shared-map" class="map-frame"></div>
           <button id="btn-blood-accepted-end" type="button" class="btn btn-red btn-block" style="margin-top:0.65rem;">
-            ✓ Blood Accepted (End Location Sharing)
+            Blood Accepted (End Location Sharing)
           </button>
         </div>
       </section>
@@ -309,15 +408,15 @@
         </p>
 
         <div class="form-row-2" id="resp-decision-buttons">
-          <button id="btn-donor-accept" type="button" class="btn btn-green">✓ Accept Need</button>
-          <button id="btn-donor-decline" type="button" class="btn btn-outline">✕ Decline</button>
+          <button id="btn-donor-accept" type="button" class="btn btn-green">Accept Need</button>
+          <button id="btn-donor-decline" type="button" class="btn btn-outline">Decline</button>
         </div>
       </section>
 
       <!-- ==================== SCREEN 8: DONATE BLOOD PORTAL ==================== -->
       <section id="screen-donate" class="hidden">
         <div class="card">
-          <h2>🩸 Register / Update Donor Availability</h2>
+          <h2>Register / Update Donor Availability</h2>
           <p class="subtext">Join Redobin's 5 km emergency donor network near your current location.</p>
 
           <form id="form-donate-register">
@@ -379,9 +478,9 @@
 
       <!-- ==================== SCREEN 9: SETTINGS — GENERATE FAKE DEMO DATA ==================== -->
       <section id="screen-demo-generator" class="card hidden">
-        <h2>🧪 Generate Fake Demo Data</h2>
+        <h2>Generate Fake Demo Data</h2>
         <p class="subtext">
-          Creates realistic fake donors within 5 km of your live phone GPS so you can test the full 7 km bank miss → 5 km WhatsApp donor → live location flow anywhere!
+          Creates realistic fake donors within 5 km of your live phone GPS so you can test the full 7 km bank miss, 5 km WhatsApp donor, and live location flow anywhere.
         </p>
         <div class="form-group" style="display:flex;align-items:center;gap:0.55rem;">
           <input id="demo-include-bank" type="checkbox" style="width:18px;height:18px;" />
@@ -390,14 +489,14 @@
           </label>
         </div>
         <button id="btn-run-demo-seed" type="button" class="btn btn-red btn-block">
-          + Generate 8 Nearby Demo Donors &amp; 2 Requests
+          Generate 8 Nearby Demo Donors &amp; 2 Requests
         </button>
       </section>
 
       <!-- ==================== SCREEN 10: SETTINGS — REPORT AN ISSUE ==================== -->
       <section id="screen-issues" class="card hidden">
-        <h2>💬 Report an Issue</h2>
-        <p class="subtext">Facing a bug or problem on Redobin? Type your issue below and we'll log it locally.</p>
+        <h2>Report an Issue</h2>
+        <p class="subtext">Facing a bug or problem on Redobin? Type your issue below and we will log it locally.</p>
         <form id="form-issue-report">
           <div class="form-group">
             <label for="issue-text">Describe the issue you faced</label>
@@ -410,7 +509,7 @@
 
       <!-- ==================== SCREEN 11: SETTINGS — PRIVACY POLICY ==================== -->
       <section id="screen-privacy" class="card hidden">
-        <h2>🔒 Redobin Privacy Policy</h2>
+        <h2>Redobin Privacy Policy</h2>
         <p class="subtext">How Redobin protects donor and patient location data:</p>
         <ul style="padding-left:1.15rem;font-size:0.87rem;color:var(--text-muted);display:flex;flex-direction:column;gap:0.55rem;">
           <li><strong>Mandatory Consent at Login:</strong> Location access is requested explicitly when signing in. Refusing permission exits the session immediately.</li>
@@ -422,7 +521,7 @@
 
       <!-- ==================== SCREEN 12: SETTINGS — TERMS & CONDITIONS ==================== -->
       <section id="screen-terms" class="card hidden">
-        <h2>📄 Terms &amp; Conditions</h2>
+        <h2>Terms &amp; Conditions</h2>
         <ul style="padding-left:1.15rem;font-size:0.87rem;color:var(--text-muted);display:flex;flex-direction:column;gap:0.55rem;">
           <li><strong>Preliminary Screening Only:</strong> Redobin checks ABO/Rh compatibility and self-reported age, weight, and donation intervals. It is <strong>not</strong> medical clearance.</li>
           <li><strong>Licensed Hospital Screening:</strong> All physical blood collection, cross-matching, and infectious-disease testing must be performed by a licensed blood bank or hospital.</li>

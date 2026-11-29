@@ -1,4 +1,4 @@
-/* Redobin Mobile Web App Controller */
+/* Redobin Mobile Web App Controller (Zero Emojis + Liquid Blood-Wave Theme Animation) */
 (function () {
   "use strict";
 
@@ -54,6 +54,7 @@
     livePollTimer: null,
     sharedMap: null,
     sharedLayer: null,
+    waveTimer: null,
   };
 
   function safeParse(raw) {
@@ -122,19 +123,38 @@
     return data;
   }
 
-  /* Compatibility helper preserved for test assertions */
   function loadDonorDashboard() {
     return refreshCurrentScreenData();
   }
   window.loadDonorDashboard = loadDonorDashboard;
 
-  /* -------------------- Theme Management -------------------- */
-  function applyTheme(theme) {
+  /* -------------------- Theme Management + Blood-Wave Animation -------------------- */
+  function applyTheme(theme, animateWave = false) {
     const chosen = theme === "dark" ? "dark" : "light";
+
+    if (animateWave) {
+      const sweep = $("blood-wave-sweep");
+      if (sweep) {
+        if (state.waveTimer) clearTimeout(state.waveTimer);
+        sweep.className = "blood-wave-sweep";
+        // Force reflow so consecutive clicks restart the wave sweep cleanly
+        void sweep.offsetWidth;
+        sweep.classList.add("active", chosen === "dark" ? "to-dark" : "to-light");
+        state.waveTimer = setTimeout(() => {
+          sweep.className = "blood-wave-sweep";
+        }, 760);
+      }
+    }
+
     document.documentElement.setAttribute("data-theme", chosen);
     localStorage.setItem(STORAGE_THEME, chosen);
     const lbl = $("theme-status-label");
-    if (lbl) lbl.textContent = chosen === "dark" ? "Dark" : "Light";
+    if (lbl) lbl.textContent = chosen === "dark" ? "Dark Wave" : "Cream Light";
+  }
+
+  function toggleBloodWaveTheme() {
+    const current = document.documentElement.getAttribute("data-theme") || "light";
+    applyTheme(current === "dark" ? "light" : "dark", true);
   }
 
   /* -------------------- Left Slide-Out Settings Drawer -------------------- */
@@ -152,7 +172,6 @@
   function setupLongDragPullToRefresh() {
     const shell = $("pull-shell");
     const pill = $("ptr-indicator");
-    // Require a long deliberate 175px downward drag at scrollY === 0 before refreshing
     const REQUIRED_RAW_DRAG_PX = 175;
     let startY = null;
     let rawDelta = 0;
@@ -161,7 +180,11 @@
     window.addEventListener(
       "touchstart",
       (e) => {
-        if (window.scrollY <= 0 && e.touches.length === 1 && !$("settings-drawer").classList.contains("open")) {
+        if (
+          window.scrollY <= 0 &&
+          e.touches.length === 1 &&
+          !$("settings-drawer").classList.contains("open")
+        ) {
           startY = e.touches[0].clientY;
           rawDelta = 0;
           pulling = false;
@@ -186,7 +209,6 @@
         rawDelta = dy;
         if (e.cancelable) e.preventDefault();
 
-        // Elastic downward page translation first so the page visibly moves down before refreshing
         const dampedY = Math.min(115, Math.pow(dy, 0.82) * 1.45);
         shell.classList.add("dragging");
         shell.style.transform = `translateY(${dampedY}px)`;
@@ -233,7 +255,6 @@
   function requestMandatoryLocation() {
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) {
-        // Fallback only for headless desktop environments lacking geolocation API
         const fallback = state.coords || { latitude: 12.9716, longitude: 77.5946 };
         state.coords = fallback;
         localStorage.setItem(STORAGE_LOC, JSON.stringify(fallback));
@@ -253,10 +274,8 @@
         },
         (err) => {
           if (err && err.code === 1) {
-            // PERMISSION_DENIED === 1 -> Strictly exit the user from the page!
             reject(new Error("LOCATION_REFUSED"));
           } else {
-            // Indoor GPS timeout (permission was granted, weak satellite lock)
             const fallback = state.coords || { latitude: 12.9716, longitude: 77.5946 };
             state.coords = fallback;
             localStorage.setItem(STORAGE_LOC, JSON.stringify(fallback));
@@ -275,7 +294,12 @@
 
   /* -------------------- Screen Router -------------------- */
   function navigateTo(screenId, opts = {}) {
-    if (!opts.fromBack && !opts.resetHistory && state.currentScreen && state.currentScreen !== screenId) {
+    if (
+      !opts.fromBack &&
+      !opts.resetHistory &&
+      state.currentScreen &&
+      state.currentScreen !== screenId
+    ) {
       state.historyStack.push(state.currentScreen);
     }
     if (opts.resetHistory) {
@@ -293,7 +317,6 @@
       stopLiveSessionPolling();
     }
 
-    // Header chrome updates
     const showBack =
       state.historyStack.length > 0 &&
       screenId !== "screen-home" &&
@@ -364,7 +387,7 @@
     if (!state.user) return;
     $("home-greeting").textContent = `Hi, ${state.user.name}`;
     if (state.coords) {
-      $("home-coords-caption").textContent = `📍 Location ready (${state.coords.latitude.toFixed(
+      $("home-coords-caption").textContent = `Location active (${state.coords.latitude.toFixed(
         4
       )}, ${state.coords.longitude.toFixed(4)})`;
     }
@@ -394,7 +417,7 @@
         banner.className = "live-banner";
         banner.innerHTML = `
           <div style="font-weight:800;color:var(--green);margin-bottom:0.25rem;">
-            🟢 Donor Accepted! Live Location Shared
+            <span class="dot-indicator dot-green"></span>Donor Accepted — Live Location Shared
           </div>
           <div style="font-size:0.83rem;margin-bottom:0.65rem;">
             ${escapeHtml(sess.donor_name)} (${escapeHtml(sess.donor_blood_group)}) accepted your ${escapeHtml(sess.blood_group)} request.
@@ -407,7 +430,7 @@
         banner.className = "live-banner pending";
         banner.innerHTML = `
           <div style="font-weight:800;color:var(--red);margin-bottom:0.25rem;">
-            ⏳ Waiting for ${escapeHtml(sess.donor_name || "Donor")} (${escapeHtml(sess.blood_group)})
+            <span class="dot-indicator dot-red"></span>Waiting for ${escapeHtml(sess.donor_name || "Donor")} (${escapeHtml(sess.blood_group)})
           </div>
           <div style="font-size:0.82rem;margin-bottom:0.65rem;">
             WhatsApp request sent. Status: <strong>${escapeHtml(sess.donor_response_status)}</strong>
@@ -468,7 +491,6 @@
       sub.textContent = `Checked within 7 km of your location for ${state.emergencyDraft.blood_group} blood.`;
       box.innerHTML = `
         <div class="no-bank-box">
-          <div style="font-size:2rem;margin-bottom:0.35rem;">🏥</div>
           <h3>No Blood Bank Nearby</h3>
           <p style="margin:0;font-size:0.86rem;color:var(--text-muted);">
             No registered blood bank was found within a <strong>7 km</strong> radius of your current location.
@@ -488,7 +510,7 @@
             <span class="dist-pill">${b.distance_km} km</span>
           </div>
           <div style="font-size:0.83rem;color:var(--text-muted);margin-bottom:0.55rem;">
-            📞 ${escapeHtml(b.phone)}
+            Phone: ${escapeHtml(b.phone)}
           </div>
           <a href="tel:${escapeHtml(b.phone)}" class="btn btn-outline btn-sm btn-block">Call Blood Bank</a>
         </div>
@@ -526,8 +548,8 @@
       list.innerHTML = `
         <div class="no-bank-box" style="margin-bottom:0;">
           <h3>No Compatible Donors in 5 km Yet</h3>
-          <p style="font-size:0.84rem;color:var(--text-muted);margin-bottom:0.75rem;">
-            Tip: Open <strong>⚙ Settings → Generate Fake Demo Data</strong> on the top-left to add demo donors around your exact GPS location!
+          <p style="font-size:0.84rem;color:var(--text-muted);margin-bottom:0.25rem;">
+            Open <strong>Settings &gt; Generate Fake Demo Data</strong> on the top-left to add demo donors around your exact GPS location.
           </p>
         </div>
       `;
@@ -553,7 +575,7 @@
             class="btn btn-whatsapp btn-sm btn-block"
             data-choose-donor="${donor.donor_id}"
           >
-            💬 Choose Donor &amp; Send on WhatsApp
+            Choose Donor &amp; Send on WhatsApp
           </button>
         </div>
       `
@@ -591,7 +613,6 @@
       fullWhatsAppText
     )}`;
 
-    // Open WhatsApp with the generated message ready to send
     window.open(waLink, "_blank", "noopener,noreferrer");
 
     navigateTo("screen-live-session");
@@ -611,14 +632,16 @@
     const box = $("live-session-content");
     const mapWrap = $("live-session-map-wrap");
 
-    if (sess.request_status === "fulfilled" || (!sess.location_sharing_active && sess.donor_response_status === "accepted")) {
+    if (
+      sess.request_status === "fulfilled" ||
+      (!sess.location_sharing_active && sess.donor_response_status === "accepted")
+    ) {
       stopLiveSessionPolling();
       mapWrap.classList.add("hidden");
       localStorage.removeItem(STORAGE_ACTIVE_REQ);
       state.activeRequestId = null;
       box.innerHTML = `
         <div style="text-align:center;padding:1rem 0;">
-          <div style="font-size:2.3rem;margin-bottom:0.4rem;">✅</div>
           <h2 style="color:var(--green);">Blood Accepted — Location Sharing Ended</h2>
           <p class="subtext">
             Live location sharing between donor and requester has been safely terminated.
@@ -628,7 +651,8 @@
           </button>
         </div>
       `;
-      $("btn-back-home-done").onclick = () => navigateTo("screen-home", { resetHistory: true });
+      $("btn-back-home-done").onclick = () =>
+        navigateTo("screen-home", { resetHistory: true });
       return;
     }
 
@@ -650,11 +674,11 @@
       const loc = sess.shared_locations;
       box.innerHTML = `
         <span class="dist-pill" style="margin-bottom:0.5rem;display:inline-block;">
-          🟢 Mutual Location Sharing Active · ${loc.distance_km} km apart
+          <span class="dot-indicator dot-green"></span>Mutual Location Sharing Active · ${loc.distance_km} km apart
         </span>
-        <h2>${escapeHtml(loc.donor.name)} Accepted!</h2>
+        <h2>${escapeHtml(loc.donor.name)} Accepted</h2>
         <p class="subtext" style="margin-bottom:0.5rem;">
-          Donor (${escapeHtml(loc.donor.blood_group)}) · 📞 <a href="tel:${escapeHtml(loc.donor.phone)}" style="color:var(--red);font-weight:700;">${escapeHtml(loc.donor.phone)}</a><br/>
+          Donor (${escapeHtml(loc.donor.blood_group)}) · Phone: <a href="tel:${escapeHtml(loc.donor.phone)}" style="color:var(--red);font-weight:700;">${escapeHtml(loc.donor.phone)}</a><br/>
           Tap <strong>Blood Accepted</strong> below once blood is received to end live location sharing.
         </p>
       `;
@@ -721,7 +745,9 @@
       fillOpacity: 1,
       weight: 3,
     })
-      .bindPopup(`<strong>Donor: ${escapeHtml(loc.donor.name)} (${escapeHtml(loc.donor.blood_group)})</strong>`)
+      .bindPopup(
+        `<strong>Donor: ${escapeHtml(loc.donor.name)} (${escapeHtml(loc.donor.blood_group)})</strong>`
+      )
       .addTo(state.sharedLayer);
 
     const line = window.L.polyline([reqPt, donPt], {
@@ -790,8 +816,8 @@
               ${
                 compatDonor
                   ? `<div class="form-row-2">
-                       <button type="button" class="btn btn-green btn-sm" data-quick-decision="accept" data-req="${r.id}" data-donor="${compatDonor.id}">✓ Accept</button>
-                       <button type="button" class="btn btn-outline btn-sm" data-quick-decision="decline" data-req="${r.id}" data-donor="${compatDonor.id}">✕ Decline</button>
+                       <button type="button" class="btn btn-green btn-sm" data-quick-decision="accept" data-req="${r.id}" data-donor="${compatDonor.id}">Accept</button>
+                       <button type="button" class="btn btn-outline btn-sm" data-quick-decision="decline" data-req="${r.id}" data-donor="${compatDonor.id}">Decline</button>
                      </div>`
                   : `<div style="font-size:0.78rem;color:var(--red);">Register above as a compatible donor to accept.</div>`
               }
@@ -834,7 +860,6 @@
 
   /* -------------------- Bind All UI Events -------------------- */
   function bindEvents() {
-    // Drawer controls
     $("btn-open-drawer").addEventListener("click", openDrawer);
     $("btn-close-drawer").addEventListener("click", closeDrawer);
     $("drawer-backdrop").addEventListener("click", closeDrawer);
@@ -846,11 +871,9 @@
       }
     });
 
-    // Drawer items
-    $("drawer-theme-toggle").addEventListener("click", () => {
-      const current = document.documentElement.getAttribute("data-theme") || "light";
-      applyTheme(current === "dark" ? "light" : "dark");
-    });
+    // Both Blood-Wave Theme Icons (Header & Settings Drawer)
+    $("drawer-theme-toggle").addEventListener("click", toggleBloodWaveTheme);
+    $("header-theme-toggle").addEventListener("click", toggleBloodWaveTheme);
 
     $("drawer-open-demo").addEventListener("click", () => {
       closeDrawer();
@@ -884,18 +907,16 @@
       navigateTo("screen-auth", { resetHistory: true });
     });
 
-    // Retry Location after refusal
     $("btn-retry-location").addEventListener("click", async () => {
       try {
         await requestMandatoryLocation();
-        toast("Location enabled!", "success");
+        toast("Location enabled.", "success");
         navigateTo("screen-auth", { resetHistory: true });
       } catch (_err) {
         toast("Location is still blocked in your browser site settings.", "error");
       }
     });
 
-    // Sign In / Sign Up Toggle
     $("auth-tab-signin").addEventListener("click", () => {
       $("auth-tab-signin").classList.add("active");
       $("auth-tab-signup").classList.remove("active");
@@ -910,7 +931,6 @@
       $("form-signin").classList.add("hidden");
     });
 
-    // Sign In Submit (Checks Mandatory Location First!)
     $("form-signin").addEventListener("submit", async (e) => {
       e.preventDefault();
       const btn = $("btn-signin-submit");
@@ -936,7 +956,7 @@
         const me = await api("/auth/me");
         persistAuthSession(loginRes.access_token, me, $("signin-remember").checked);
         $("signin-password").value = "";
-        toast(`Welcome back, ${me.name}!`, "success");
+        toast(`Welcome back, ${me.name}`, "success");
         navigateTo("screen-home", { resetHistory: true });
       } catch (err) {
         toast(err.message, "error");
@@ -945,7 +965,6 @@
       }
     });
 
-    // Sign Up Submit (Checks Mandatory Location First!)
     $("form-signup").addEventListener("submit", async (e) => {
       e.preventDefault();
       const btn = $("btn-signup-submit");
@@ -982,7 +1001,7 @@
         const me = await api("/auth/me");
         persistAuthSession(loginRes.access_token, me, true);
         $("form-signup").reset();
-        toast("Account created & remembered on this device!", "success");
+        toast("Account created and remembered on this device.", "success");
         navigateTo("screen-home", { resetHistory: true });
       } catch (err) {
         toast(err.message, "error");
@@ -991,11 +1010,9 @@
       }
     });
 
-    // Home Main Action Buttons
     $("btn-go-emergency").addEventListener("click", () => navigateTo("screen-ask-step1"));
     $("btn-go-donate").addEventListener("click", () => navigateTo("screen-donate"));
 
-    // Emergency Step 1 -> Search 7km Blood Banks First
     $("form-emergency-step1").addEventListener("submit", async (e) => {
       e.preventDefault();
       state.emergencyDraft.blood_group = $("em-blood-group").value;
@@ -1014,13 +1031,11 @@
       }
     });
 
-    // Red Button below Rotating Questions -> Go to Next Page (Generated Message + 5km Donor Search)
     $("btn-escalate-to-donors-page").addEventListener("click", () => {
       prepareGeneratedEmergencyMessage();
       navigateTo("screen-donor-message");
     });
 
-    // Search Compatible Donors Within 5 km (Donors ONLY, NOT banks)
     $("btn-search-5km-donors").addEventListener("click", async () => {
       try {
         await search5kmCompatibleDonors();
@@ -1029,7 +1044,6 @@
       }
     });
 
-    // Choose 5km Donor -> Send to WhatsApp
     $("donors-5km-list").addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-choose-donor]");
       if (!btn) return;
@@ -1043,7 +1057,6 @@
       }
     });
 
-    // Blood Accepted Button -> Terminate Live Location Sharing Immediately
     $("btn-blood-accepted-end").addEventListener("click", async () => {
       if (!state.activeRequestId) return;
       try {
@@ -1059,7 +1072,6 @@
       }
     });
 
-    // Donor Deep-Link Accept / Decline Buttons
     async function submitDonorDecision(decision) {
       if (!state.respondParams) return;
       try {
@@ -1077,7 +1089,7 @@
         window.history.replaceState({}, "", "/");
         toast(
           decision === "accept"
-            ? "Accepted! Live location is now shared with the requester."
+            ? "Accepted. Live location is now shared with the requester."
             : "Request declined.",
           decision === "accept" ? "success" : "info"
         );
@@ -1091,7 +1103,6 @@
     $("btn-donor-accept").addEventListener("click", () => submitDonorDecision("accept"));
     $("btn-donor-decline").addEventListener("click", () => submitDonorDecision("decline"));
 
-    // Donate Screen: Register Donor & Quick Accept/Decline
     $("form-donate-register").addEventListener("submit", async (e) => {
       e.preventDefault();
       const coords = state.coords || { latitude: 12.9716, longitude: 77.5946 };
@@ -1110,7 +1121,7 @@
             longitude: coords.longitude,
           },
         });
-        toast(`${res.name} (${res.blood_group}) saved to 5 km donor network!`, "success");
+        toast(`${res.name} (${res.blood_group}) saved to 5 km donor network.`, "success");
         await loadDonateScreen();
       } catch (err) {
         toast(err.message, "error");
@@ -1132,7 +1143,7 @@
         state.activeRequestId = reqId;
         localStorage.setItem(STORAGE_ACTIVE_REQ, String(reqId));
         if (decision === "accept") {
-          toast("Accepted! Sharing live location with requester.", "success");
+          toast("Accepted. Sharing live location with requester.", "success");
           navigateTo("screen-live-session");
           await refreshLiveSessionView(reqId);
         } else {
@@ -1144,7 +1155,6 @@
       }
     });
 
-    // Settings -> Generate Fake Demo Data around User's Live GPS
     $("btn-run-demo-seed").addEventListener("click", async () => {
       const coords = state.coords || { latitude: 12.9716, longitude: 77.5946 };
       try {
@@ -1164,7 +1174,6 @@
       }
     });
 
-    // Settings -> Submit Issue Report
     $("form-issue-report").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
@@ -1177,7 +1186,7 @@
           },
         });
         $("issue-text").value = "";
-        toast("Thank you! Your issue has been saved.", "success");
+        toast("Thank you. Your issue has been saved.", "success");
         await loadIssuesHistory();
       } catch (err) {
         toast(err.message, "error");
@@ -1187,11 +1196,10 @@
 
   /* -------------------- Initial App Bootstrap -------------------- */
   async function init() {
-    applyTheme(localStorage.getItem(STORAGE_THEME) || "light");
+    applyTheme(localStorage.getItem(STORAGE_THEME) || "light", false);
     setupLongDragPullToRefresh();
     bindEvents();
 
-    // Check if opened via WhatsApp Donor Accept/Decline link: `/?respond=<req>&donor=<donor>`
     const params = new URLSearchParams(window.location.search);
     const respReq = Number(params.get("respond"));
     const respDonor = Number(params.get("donor"));
@@ -1200,7 +1208,6 @@
       return;
     }
 
-    // Remembered user session restore + mandatory location check
     if (state.token && state.user) {
       try {
         const verified = await api("/auth/me");

@@ -39,23 +39,36 @@ def _register_and_login(
 
 
 def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
+    import re
+
+    emoji_pattern = re.compile(
+        "[\U0001F300-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\u2B50]+"
+    )
+
     settings = Settings(app_env="testing", database_path=temp_db_path)
     with TestClient(create_app(settings)) as client:
         index_res = client.get("/")
         assert index_res.status_code == 200
         assert "text/html" in index_res.headers["content-type"]
         assert "Redobin" in index_res.text
+        assert "blood-theme-switch" in index_res.text
+        assert "blood-wave-sweep" in index_res.text
         assert "API Docs" not in index_res.text
         assert "SQLite Ready" not in index_res.text
         assert "/static/app.js" in index_res.text
+        assert emoji_pattern.findall(index_res.text) == []
 
         css_res = client.get("/static/styles.css")
         assert css_res.status_code == 200
-        assert "--red:" in css_res.text
+        assert "--bg: #fbf6ee" in css_res.text
+        assert "sweep-wave-right" in css_res.text
+        assert emoji_pattern.findall(css_res.text) == []
 
         js_res = client.get("/static/app.js")
         assert js_res.status_code == 200
+        assert "toggleBloodWaveTheme" in js_res.text
         assert "loadDonorDashboard" in js_res.text
+        assert emoji_pattern.findall(js_res.text) == []
 
 
 def test_red_cell_compatibility_matrix() -> None:
