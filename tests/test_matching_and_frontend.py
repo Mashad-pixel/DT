@@ -60,8 +60,10 @@ def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
 
         css_res = client.get("/static/styles.css")
         assert css_res.status_code == 200
-        assert "--bg: #ffe4e8" in css_res.text
+        assert "--primary: #C62828" in css_res.text
+        assert "--bg: #FAFAFA" in css_res.text
         assert "--bg: #260509" in css_res.text
+        assert "dragging-knob" in css_res.text
         assert "sweep-wave-right" in css_res.text
         assert emoji_pattern.findall(css_res.text) == []
 
@@ -69,6 +71,7 @@ def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
         assert js_res.status_code == 200
         assert "wavePhysicsEngine" in js_res.text
         assert "toggleBloodWaveTheme" in js_res.text
+        assert "setPointerCapture" in js_res.text
         assert "loadDonorDashboard" in js_res.text
         assert emoji_pattern.findall(js_res.text) == []
 
@@ -426,5 +429,195 @@ def test_redobin_7km_bank_miss_5km_donor_whatsapp_and_live_location_lifecycle(
         assert issue_res.status_code == 201
         issues_list = client.get("/api/hub/issues").json()
         assert any("Map pin loaded" in item["description"] for item in issues_list)
+
+
+def test_platform_signup_10_field_request_tracking_find_donors_whatsapp_and_badges(
+    temp_db_path: Path,
+) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    settings = Settings(app_env="testing", database_path=temp_db_path)
+    with TestClient(create_app(settings)) as client:
+        # 1. Sign up Requester & Donor via /api/platform/signup
+        req_signup = client.post(
+            "/api/platform/signup",
+            json={
+                "name": "Meera Requester",
+                "email": "meera.req@example.com",
+                "phone": "+919870011223",
+                "password": TEST_PW,
+                "confirm_password": TEST_PW,
+                "gender": "female",
+                "blood_group": "A+",
+                "city": "Bengaluru",
+                "location_consent": True,
+                "latitude": 12.9716,
+                "longitude": 77.5946,
+            },
+        )
+        assert req_signup.status_code == 201
+        req_hdr = {"Authorization": f"Bearer {req_signup.json()['access_token']}"}
+
+        don_signup = client.post(
+            "/api/platform/signup",
+            json={
+                "name": "Vikram Volunteer",
+                "email": "vikram.don@example.com",
+                "phone": "+919870099887",
+                "password": TEST_PW,
+                "confirm_password": TEST_PW,
+                "gender": "male",
+                "blood_group": "O-",
+                "city": "Bengaluru",
+                "location_consent": True,
+                "latitude": 12.9750,
+                "longitude": 77.5980,
+            },
+        )
+        assert don_signup.status_code == 201
+
+        # 2. Forgot Password + Reset Password flow
+        fp = client.post(
+            "/api/platform/forgot-password",
+            json={"email": "vikram.don@example.com"},
+        )
+        assert fp.status_code == 200
+        reset_tok = fp.json()["reset_token"]
+        assert reset_tok is not None
+
+        new_pw = "NewSafe#2027"
+        rp = client.post(
+            "/api/platform/reset-password",
+            json={
+                "token": reset_tok,
+                "new_password": new_pw,
+                "confirm_password": new_pw,
+            },
+        )
+        assert rp.status_code == 200
+
+        don_login = client.post(
+            "/auth/login",
+            json={"email": "vikram.don@example.com", "password": new_pw},
+        )
+        assert don_login.status_code == 200
+        don_hdr = {"Authorization": f"Bearer {don_login.json()['access_token']}"}
+
+        # 3. Donor registers in Donate Your Blood section
+        don_reg = client.post(
+            "/api/platform/donor-register",
+            headers=don_hdr,
+            json={
+                "full_name": "Vikram Volunteer",
+                "age": 27,
+                "blood_group": "O-",
+                "gender": "male",
+                "phone": "+919870099887",
+                "city": "Bengaluru",
+                "latitude": 12.9750,
+                "longitude": 77.5980,
+                "last_donation_date": None,
+                "available": True,
+                "contact_consent": True,
+            },
+        )
+        assert don_reg.status_code == 200
+        donor_id = don_reg.json()["donor_id"]
+
+        # 4. Requester submits 10-field Emergency Blood Request (manual hospital fallback)
+        future_iso = (datetime.now(timezone.utc) + timedelta(hours=8)).isoformat()
+        er_res = client.post(
+            "/api/platform/emergency-requests",
+            headers=req_hdr,
+            json={
+                "patient_name": "Arjun Patient",
+                "patient_age": 34,
+                "patient_gender": "Male",
+                "blood_group": "A+",
+                "units_needed": 2,
+                "hospital_id": None,
+                "manual_hospital_name": "Sunrise Trauma Care Hospital",
+                "hospital_location": "MG Road, Bengaluru",
+                "contact_phone": "+919870011223",
+                "emergency_description": "Urgent surgery requiring 2 units of packed RBCs.",
+                "required_at": future_iso,
+                "urgency": "critical",
+                "latitude": 12.9716,
+                "longitude": 77.5946,
+            },
+        )
+        assert er_res.status_code == 201
+        er_body = er_res.json()
+        req_id = er_body["request"]["id"]
+        assert er_body["request"]["request_code"].startswith("REQ-")
+        assert "URGENT BLOOD REQUIREMENT" in er_body["summary_text"]
+        assert er_body["notified_donors_count"] >= 1
+
+        # 5. Donor receives in-app notification & marks read
+        notifs = client.get("/api/platform/notifications", headers=don_hdr).json()
+        assert notifs["unread_count"] >= 1
+        assert (
+            client.post("/api/platform/notifications/read-all", headers=don_hdr).status_code
+            == 200
+        )
+
+        # 6. Find Donors within 5 km — privacy-safe (no phone, offset approx coordinates)
+        fd_res = client.get(
+            "/api/platform/find-donors?blood_group=A%2B&latitude=12.9716&longitude=77.5946&radius_km=5.0"
+        )
+        assert fd_res.status_code == 200
+        found = fd_res.json()["donors"]
+        assert len(found) == 1
+        card = found[0]
+        assert "phone" not in card
+        assert card["approx_latitude"] != 12.9750
+        assert card["can_contact_whatsapp"] is True
+
+        # 7. WhatsApp click-to-chat link generation & tracking stage update
+        wa_res = client.post(
+            "/api/platform/contact-whatsapp",
+            headers=req_hdr,
+            json={
+                "donor_id": donor_id,
+                "request_id": req_id,
+                "blood_group": "A+",
+                "units_needed": 2,
+                "patient_age": 34,
+                "hospital_name": "Sunrise Trauma Care Hospital",
+                "hospital_location": "MG Road, Bengaluru",
+            },
+        )
+        assert wa_res.status_code == 200
+        assert wa_res.json()["whatsapp_url"].startswith("https://wa.me/919870099887?text=")
+
+        # 8. Donor accepts emergency request -> Requester marks Request Fulfilled -> Verified Badge earned
+        resp_res = client.post(
+            f"/api/platform/donor-respond/{req_id}?action=accept",
+            headers=don_hdr,
+        )
+        assert resp_res.status_code == 200
+        assert resp_res.json()["tracking_stage"] == "Donation Coordinated"
+
+        fulfill_track = client.patch(
+            f"/api/platform/requests/{req_id}/tracking",
+            headers=req_hdr,
+            json={"tracking_stage": "Request Fulfilled"},
+        )
+        assert fulfill_track.status_code == 200
+        assert fulfill_track.json()["status"] == "fulfilled"
+
+        # 9. Verify Donor Dashboard shows verified donation, times_contacted=1, and earned First-Time Donor badge
+        dd = client.get("/api/platform/donor-dashboard", headers=don_hdr).json()
+        assert dd["registered"] is True
+        assert dd["profile"]["times_contacted"] == 1
+        assert dd["profile"]["verified_donations_count"] == 1
+        first_badge = next(b for b in dd["badges"] if b["key"] == "first_time")
+        assert first_badge["earned"] is True
+
+        # 10. Real database statistics reflect fulfilled request and registered donor
+        dash = client.get("/api/platform/dashboard").json()
+        assert dash["stats"]["fulfilled_requests"] == 1
+        assert dash["stats"]["total_registered_donors"] == 1
+
 
 

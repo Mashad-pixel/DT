@@ -115,6 +115,17 @@ class User(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    gender: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    blood_group: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)
+    city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    location_consent: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("0"),
+    )
+    latitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    longitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -235,6 +246,31 @@ class DonorProfile(Base):
         server_default=text("1"),
         index=True,
     )
+    city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    contact_consent: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("1"),
+    )
+    verified_donor: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("0"),
+    )
+    verified_donations_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    times_contacted: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -290,6 +326,9 @@ class Hospital(Base):
         default=False,
         server_default=text("0"),
     )
+    address: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    contact_phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -386,6 +425,32 @@ class BloodRequest(Base):
         default=False,
         server_default=text("0"),
     )
+    requester_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    request_code: Mapped[Optional[str]] = mapped_column(
+        String(32),
+        nullable=True,
+        index=True,
+    )
+    patient_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    hospital_name_manual: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    hospital_address: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    contact_phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    emergency_description: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    required_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    tracking_stage: Mapped[str] = mapped_column(
+        String(40),
+        nullable=False,
+        default="Request Submitted",
+        server_default=text("'Request Submitted'"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -467,6 +532,98 @@ class IssueReport(Base):
     )
     reporter_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
     description: Mapped[str] = mapped_column(String(1000), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utc_now,
+        server_default=func.now(),
+    )
+
+
+class PasswordResetToken(Base):
+    """Short-lived hashed password reset token stored in SQLite."""
+
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    token_hash: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utc_now,
+        server_default=func.now(),
+    )
+
+
+class DonationRecord(Base):
+    """Verified blood donation history record used to award donor badges."""
+
+    __tablename__ = "donation_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    donor_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("donor_profiles.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    request_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("blood_requests.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    hospital_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    units_donated: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    donated_on: Mapped[date] = mapped_column(Date, nullable=False)
+    verified: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("1"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utc_now,
+        server_default=func.now(),
+    )
+
+
+class UserNotification(Base):
+    """In-app emergency alert delivered only to consenting compatible nearby donors."""
+
+    __tablename__ = "user_notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    request_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("blood_requests.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    message: Mapped[str] = mapped_column(String(600), nullable=False)
+    is_read: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("0"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

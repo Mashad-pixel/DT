@@ -26,6 +26,7 @@ from app.models import User
 from app.routers.auth import router as auth_router
 from app.routers.donors import router as donors_router
 from app.routers.hospitals import router as hospitals_router
+from app.routers.platform import router as platform_router
 from app.routers.public_hub import router as public_hub_router
 from app.routers.requests import router as requests_router
 from app.schemas import HealthResponse
@@ -224,6 +225,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     application.include_router(hospitals_router)
     application.include_router(requests_router)
     application.include_router(public_hub_router)
+    application.include_router(platform_router)
 
     return application
 

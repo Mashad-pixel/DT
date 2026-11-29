@@ -1,0 +1,1404 @@
+"""Complete Healthcare Platform API Router for Emergency Donor Connection & Donor Hub."""
+
+from datetime import date, datetime, timedelta, timezone
+import hashlib
+import math
+import secrets
+from typing import Literal, Optional
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload
+
+from app.config import Settings
+from app.models import (
+    AuthSession,
+    BiologicalSex,
+    BloodGroup,
+    BloodRequest,
+    DonationRecord,
+    DonorProfile,
+    DonorResponse,
+    DonorResponseStatus,
+    Hospital,
+    PasswordResetToken,
+    RequestStatus,
+    RequestUrgency,
+    User,
+    UserNotification,
+    UserRole,
+)
+from app.schemas import (
+    normalize_email_address,
+    normalize_full_name,
+    normalize_hospital_name,
+    normalize_phone_number,
+)
+from app.security.dependencies import (
+    ensure_utc,
+    get_current_active_user,
+    get_request_db,
+    get_request_settings,
+)
+from app.security.jwt import create_access_token
+from app.security.passwords import hash_password, validate_password_strength
+from app.services.compatibility import can_donate, compatible_donor_groups
+from app.services.eligibility import age_on, evaluate_donor
+from app.services.geo import haversine_km
+from app.services.matching import find_committed_donor_ids
+
+router = APIRouter(prefix="/api/platform", tags=["Blood Donation Platform"])
+
+TRACKING_STAGES: tuple[str, ...] = (
+    "Request Submitted",
+    "Finding Donors",
+    "Donor Contacted",
+    "Donation Coordinated",
+    "Request Fulfilled",
+    "Request Cancelled",
+)
+
+
+def _approx_privacy_coords(donor_id: int, lat: float, lon: float) -> tuple[float, float]:
+    """Deterministically offset donor coordinates by ~350-480m so exact home locations stay private."""
+    angle = ((donor_id * 137) % 360) * (math.pi / 180.0)
+    dist_deg = 0.0038
+    return (
+        round(lat + math.sin(angle) * dist_deg, 4),
+        round(lon + math.cos(angle) * dist_deg, 4),
+    )
+
+
+def _compute_donor_badges(verified_count: int) -> list[dict[str, object]]:
+    """Award achievement badges strictly from verified donation records."""
+    tiers = (
+        ("first_time", "First-Time Donor", "Completed 1+ verified blood donation", 1),
+        ("lifesaver", "Lifesaver", "Completed 2+ verified emergency donations", 2),
+        ("regular", "Regular Donor", "Completed 3+ verified donations", 3),
+        ("hero", "Community Hero", "Completed 5+ verified donations", 5),
+    )
+    return [
+        {
+            "key": key,
+            "title": title,
+            "description": desc,
+            "required_count": req_cnt,
+            "earned": verified_count >= req_cnt,
+        }
+        for key, title, desc, req_cnt in tiers
+    ]
+
+
+def _expire_overdue_requests(db: Session) -> None:
+    """Automatically close open emergency requests past their required_at timestamp."""
+    now = datetime.now(timezone.utc)
+    open_reqs = list(
+        db.scalars(
+            select(BloodRequest).where(
+                BloodRequest.status == RequestStatus.OPEN.value,
+                BloodRequest.required_at.is_not(None),
+            )
+        ).all()
+    )
+    changed = False
+    for req in open_reqs:
+        if req.required_at is not None and ensure_utc(req.required_at) < now:
+            req.status = RequestStatus.CLOSED.value
+            req.tracking_stage = "Request Cancelled"
+            req.location_sharing_active = False
+            changed = True
+    if changed:
+        db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Request / Response Payloads
+# ---------------------------------------------------------------------------
+
+
+class PlatformSignupPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    email: str
+    phone: str
+    password: str
+    confirm_password: str
+    gender: Optional[str] = None
+    blood_group: Optional[BloodGroup] = None
+    city: Optional[str] = Field(default=None, max_length=100)
+    location_consent: bool = False
+    latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, v: str) -> str:
+        return normalize_full_name(v)
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: str) -> str:
+        return normalize_email_address(v)
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, v: str) -> str:
+        cleaned = normalize_phone_number(v)
+        if not cleaned.startswith("+"):
+            cleaned = f"+91{cleaned}" if len(cleaned) == 10 else f"+{cleaned}"
+        return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def check_pw(cls, v: str) -> str:
+        validate_password_strength(v)
+        return v
+
+
+class ForgotPasswordPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: str) -> str:
+        return normalize_email_address(v)
+
+
+class ResetPasswordPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(min_length=10, max_length=256)
+    new_password: str
+    confirm_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def check_new_pw(cls, v: str) -> str:
+        validate_password_strength(v)
+        return v
+
+
+class UserProfileUpdatePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    phone: str
+    gender: Optional[str] = Field(default=None, max_length=20)
+    blood_group: Optional[BloodGroup] = None
+    city: Optional[str] = Field(default=None, max_length=100)
+    location_consent: bool = False
+    latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, v: str) -> str:
+        return normalize_full_name(v)
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, v: str) -> str:
+        cleaned = normalize_phone_number(v)
+        if not cleaned.startswith("+"):
+            cleaned = f"+91{cleaned}" if len(cleaned) == 10 else f"+{cleaned}"
+        return cleaned
+
+
+class DetailedEmergencyRequestPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    patient_name: str
+    patient_age: int = Field(ge=0, le=120)
+    patient_gender: str = Field(min_length=1, max_length=20)
+    blood_group: BloodGroup
+    units_needed: int = Field(ge=1, le=50)
+    hospital_id: Optional[int] = None
+    manual_hospital_name: Optional[str] = Field(default=None, max_length=200)
+    hospital_location: str = Field(min_length=2, max_length=300)
+    contact_phone: str
+    emergency_description: str = Field(min_length=3, max_length=1000)
+    required_at: datetime
+    urgency: RequestUrgency = RequestUrgency.CRITICAL
+    latitude: float = Field(ge=-90.0, le=90.0, allow_inf_nan=False)
+    longitude: float = Field(ge=-180.0, le=180.0, allow_inf_nan=False)
+
+    @field_validator("patient_name")
+    @classmethod
+    def check_pname(cls, v: str) -> str:
+        return normalize_full_name(v)
+
+    @field_validator("contact_phone")
+    @classmethod
+    def check_cphone(cls, v: str) -> str:
+        cleaned = normalize_phone_number(v)
+        if not cleaned.startswith("+"):
+            cleaned = f"+91{cleaned}" if len(cleaned) == 10 else f"+{cleaned}"
+        return cleaned
+
+
+class TrackingStageUpdatePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tracking_stage: Literal[
+        "Request Submitted",
+        "Finding Donors",
+        "Donor Contacted",
+        "Donation Coordinated",
+        "Request Fulfilled",
+        "Request Cancelled",
+    ]
+    units_fulfilled: Optional[int] = Field(default=None, ge=0, le=50)
+
+
+class DonorSectionRegisterPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str
+    age: int = Field(ge=18, le=65)
+    blood_group: BloodGroup
+    gender: Optional[str] = Field(default="male", max_length=20)
+    phone: str
+    city: str = Field(min_length=2, max_length=100)
+    latitude: float = Field(ge=-90.0, le=90.0, allow_inf_nan=False)
+    longitude: float = Field(ge=-180.0, le=180.0, allow_inf_nan=False)
+    last_donation_date: Optional[date] = None
+    available: bool = True
+    contact_consent: bool = True
+
+    @field_validator("full_name")
+    @classmethod
+    def check_dname(cls, v: str) -> str:
+        return normalize_full_name(v)
+
+    @field_validator("phone")
+    @classmethod
+    def check_dphone(cls, v: str) -> str:
+        cleaned = normalize_phone_number(v)
+        if not cleaned.startswith("+"):
+            cleaned = f"+91{cleaned}" if len(cleaned) == 10 else f"+{cleaned}"
+        return cleaned
+
+
+class WhatsAppContactPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    donor_id: int = Field(gt=0)
+    request_id: Optional[int] = None
+    blood_group: BloodGroup
+    units_needed: int = Field(default=1, ge=1, le=50)
+    patient_age: Optional[int] = Field(default=None, ge=0, le=120)
+    hospital_name: str = Field(default="Emergency Care Center", max_length=200)
+    hospital_location: str = Field(default="Local Medical Area", max_length=300)
+
+
+# ---------------------------------------------------------------------------
+# 1. Authentication, Forgot/Reset Password & Profile Endpoints
+# ---------------------------------------------------------------------------
+
+
+@router.post("/signup", status_code=status.HTTP_201_CREATED)
+def signup_platform_user(
+    payload: PlatformSignupPayload,
+    db: Session = Depends(get_request_db),
+    settings: Settings = Depends(get_request_settings),
+) -> dict[str, object]:
+    if not secrets.compare_digest(payload.password, payload.confirm_password):
+        raise HTTPException(
+            status_code=422,
+            detail="Password and confirmation password do not match.",
+        )
+
+    if db.scalar(select(User.id).where(User.email == payload.email)) is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this email address already exists.",
+        )
+    if db.scalar(select(User.id).where(User.phone == payload.phone)) is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this phone number already exists.",
+        )
+
+    user = User(
+        name=payload.name,
+        email=payload.email,
+        phone=payload.phone,
+        password_hash=hash_password(payload.password),
+        role=UserRole.DONOR.value,
+        is_active=True,
+        gender=payload.gender.strip().lower() if payload.gender else None,
+        blood_group=payload.blood_group.value if payload.blood_group else None,
+        city=payload.city.strip() if payload.city else None,
+        location_consent=payload.location_consent,
+        latitude=payload.latitude if payload.location_consent else None,
+        longitude=payload.longitude if payload.location_consent else None,
+    )
+    db.add(user)
+    db.flush()
+
+    now = datetime.now(timezone.utc)
+    issued = create_access_token(user_id=user.id, settings=settings, now=now)
+    db.add(
+        AuthSession(
+            user_id=user.id,
+            token_jti=issued.jti,
+            created_at=issued.issued_at,
+            expires_at=issued.expires_at,
+        )
+    )
+    user.last_login_at = now
+    db.commit()
+    db.refresh(user)
+
+    return {
+        "access_token": issued.access_token,
+        "token_type": "bearer",
+        "expires_in": issued.expires_in,
+        "user": {
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "phone": user.phone,
+            "role": user.role,
+            "gender": user.gender,
+            "blood_group": user.blood_group,
+            "city": user.city,
+            "location_consent": user.location_consent,
+            "latitude": user.latitude,
+            "longitude": user.longitude,
+        },
+    }
+
+
+@router.post("/forgot-password", status_code=status.HTTP_200_OK)
+def request_password_reset(
+    payload: ForgotPasswordPayload,
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    user = db.scalar(select(User).where(User.email == payload.email))
+    if user is None or not user.is_active:
+        return {
+            "message": "If an active account matches that email, a reset token has been generated.",
+            "smtp_configured": False,
+            "reset_token": None,
+        }
+
+    raw_token = secrets.token_urlsafe(24)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+
+    db.add(
+        PasswordResetToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=now + timedelta(minutes=15),
+        )
+    )
+    db.commit()
+
+    return {
+        "message": (
+            "One-time password reset token generated (valid for 15 minutes). "
+            "External email delivery is not configured in local mode; use the token below."
+        ),
+        "smtp_configured": False,
+        "reset_token": raw_token,
+    }
+
+
+@router.post("/reset-password", status_code=status.HTTP_200_OK)
+def complete_password_reset(
+    payload: ResetPasswordPayload,
+    db: Session = Depends(get_request_db),
+) -> dict[str, str]:
+    if not secrets.compare_digest(payload.new_password, payload.confirm_password):
+        raise HTTPException(
+            status_code=422,
+            detail="New password and confirmation password do not match.",
+        )
+
+    token_hash = hashlib.sha256(payload.token.strip().encode("utf-8")).hexdigest()
+    record = db.scalar(
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
+    )
+    now = datetime.now(timezone.utc)
+    if (
+        record is None
+        or record.used_at is not None
+        or ensure_utc(record.expires_at) <= now
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid or expired password reset token.",
+        )
+
+    user = db.get(User, record.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=400, detail="Account is unavailable.")
+
+    user.password_hash = hash_password(payload.new_password)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    record.used_at = now
+
+    # Revoke any older active sessions upon password change
+    active_sessions = list(
+        db.scalars(
+            select(AuthSession).where(
+                AuthSession.user_id == user.id,
+                AuthSession.revoked_at.is_(None),
+            )
+        ).all()
+    )
+    for sess in active_sessions:
+        sess.revoked_at = now
+
+    db.commit()
+    return {"message": "Password updated successfully. You may now sign in."}
+
+
+@router.get("/profile", status_code=status.HTTP_200_OK)
+def get_my_full_profile(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    donor = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
+    return {
+        "id": current_user.id,
+        "name": current_user.name,
+        "email": current_user.email,
+        "phone": current_user.phone,
+        "role": current_user.role,
+        "gender": current_user.gender,
+        "blood_group": current_user.blood_group or (donor.blood_group if donor else None),
+        "city": current_user.city or (donor.city if donor else None),
+        "location_consent": current_user.location_consent,
+        "latitude": current_user.latitude,
+        "longitude": current_user.longitude,
+        "has_donor_profile": donor is not None,
+        "created_at": current_user.created_at.isoformat(),
+    }
+
+
+@router.put("/profile", status_code=status.HTTP_200_OK)
+def update_my_full_profile(
+    payload: UserProfileUpdatePayload,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    phone_conflict = db.scalar(
+        select(User.id).where(
+            User.phone == payload.phone,
+            User.id != current_user.id,
+        )
+    )
+    if phone_conflict is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Another account is already using this phone number.",
+        )
+
+    current_user.name = payload.name
+    current_user.phone = payload.phone
+    current_user.gender = payload.gender.strip().lower() if payload.gender else None
+    current_user.blood_group = (
+        payload.blood_group.value if payload.blood_group else current_user.blood_group
+    )
+    current_user.city = payload.city.strip() if payload.city else None
+    current_user.location_consent = payload.location_consent
+    if payload.location_consent and payload.latitude is not None and payload.longitude is not None:
+        current_user.latitude = payload.latitude
+        current_user.longitude = payload.longitude
+
+    donor = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
+    if donor is not None:
+        if payload.blood_group is not None:
+            donor.blood_group = payload.blood_group.value
+        if payload.city:
+            donor.city = payload.city.strip()
+        if payload.location_consent and payload.latitude is not None and payload.longitude is not None:
+            donor.latitude = payload.latitude
+            donor.longitude = payload.longitude
+
+    db.commit()
+    db.refresh(current_user)
+    return get_my_full_profile(current_user=current_user, db=db)
+
+
+# ---------------------------------------------------------------------------
+# 2. Main Dashboard Real Statistics & Active Feeds
+# ---------------------------------------------------------------------------
+
+
+def _serialize_request_card(req: BloodRequest) -> dict[str, object]:
+    hosp_display = (
+        req.hospital_name_manual
+        if req.hospital_name_manual
+        else (req.hospital.name if req.hospital else "Emergency Medical Center")
+    )
+    loc_display = (
+        req.hospital_address
+        if req.hospital_address
+        else (req.hospital.address if req.hospital and req.hospital.address else hosp_display)
+    )
+    code = req.request_code or f"REQ-{req.id:04d}"
+
+    stage = req.tracking_stage or "Request Submitted"
+    if req.status == RequestStatus.FULFILLED.value:
+        stage = "Request Fulfilled"
+    elif req.status == RequestStatus.CLOSED.value and stage != "Request Fulfilled":
+        stage = "Request Cancelled"
+
+    return {
+        "id": req.id,
+        "request_code": code,
+        "requester_user_id": req.requester_user_id,
+        "patient_name": req.patient_name or "Emergency Patient",
+        "patient_age": req.patient_age,
+        "patient_gender": req.patient_sex,
+        "blood_group": req.blood_group,
+        "compatible_groups": list(compatible_donor_groups(req.blood_group)),
+        "units_needed": req.units_needed,
+        "units_fulfilled": req.units_fulfilled,
+        "urgency": req.urgency,
+        "hospital_name": hosp_display,
+        "hospital_location": loc_display,
+        "contact_phone": req.contact_phone or (req.hospital.contact_phone if req.hospital else None),
+        "emergency_description": req.emergency_description or req.message_text,
+        "required_at": req.required_at.isoformat() if req.required_at else None,
+        "latitude": req.latitude,
+        "longitude": req.longitude,
+        "status": req.status,
+        "tracking_stage": stage,
+        "matched_count": len(req.donor_responses),
+        "accepted_count": sum(
+            1
+            for r in req.donor_responses
+            if r.status == DonorResponseStatus.ACCEPTED.value
+        ),
+        "created_at": req.created_at.isoformat(),
+    }
+
+
+@router.get("/dashboard", status_code=status.HTTP_200_OK)
+def get_dashboard_data(
+    latitude: Optional[float] = Query(default=None, ge=-90.0, le=90.0),
+    longitude: Optional[float] = Query(default=None, ge=-180.0, le=180.0),
+    radius_km: float = Query(default=5.0, gt=0.0, le=50.0),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    _expire_overdue_requests(db)
+    today = date.today()
+
+    total_donors = int(db.scalar(select(func.count()).select_from(DonorProfile)) or 0)
+    fulfilled_requests = int(
+        db.scalar(
+            select(func.count())
+            .select_from(BloodRequest)
+            .where(BloodRequest.status == RequestStatus.FULFILLED.value)
+        )
+        or 0
+    )
+    active_requests_count = int(
+        db.scalar(
+            select(func.count())
+            .select_from(BloodRequest)
+            .where(BloodRequest.status == RequestStatus.OPEN.value)
+        )
+        or 0
+    )
+
+    all_donors = list(
+        db.scalars(
+            select(DonorProfile)
+            .join(User, User.id == DonorProfile.user_id)
+            .where(User.is_active.is_(True), DonorProfile.available.is_(True))
+        ).all()
+    )
+
+    nearby_available_count = 0
+    for d in all_donors:
+        elig = evaluate_donor(
+            dob=d.dob,
+            weight_kg=d.weight_kg,
+            sex=d.sex,
+            last_donation_date=d.last_donation_date,
+            deferred_until=d.deferred_until,
+            today=today,
+        )
+        if not elig.eligible:
+            continue
+        if latitude is not None and longitude is not None:
+            if haversine_km(latitude, longitude, d.latitude, d.longitude) <= radius_km:
+                nearby_available_count += 1
+        else:
+            nearby_available_count += 1
+
+    active_reqs = list(
+        db.scalars(
+            select(BloodRequest)
+            .options(
+                joinedload(BloodRequest.hospital),
+                joinedload(BloodRequest.donor_responses),
+            )
+            .where(BloodRequest.status == RequestStatus.OPEN.value)
+            .order_by(BloodRequest.id.desc())
+            .limit(12)
+        )
+        .unique()
+        .all()
+    )
+
+    return {
+        "stats": {
+            "active_emergency_requests": active_requests_count,
+            "nearby_available_donors": nearby_available_count,
+            "total_registered_donors": total_donors,
+            "fulfilled_requests": fulfilled_requests,
+        },
+        "active_requests": [_serialize_request_card(r) for r in active_reqs],
+    }
+
+
+# ---------------------------------------------------------------------------
+# 3. 10-Field Emergency Blood Request Form + Tracking + Auto-Alerting
+# ---------------------------------------------------------------------------
+
+
+@router.post("/emergency-requests", status_code=status.HTTP_201_CREATED)
+def submit_detailed_emergency_request(
+    payload: DetailedEmergencyRequestPayload,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    from seed import _get_demo_hash
+
+    _expire_overdue_requests(db)
+    hosp: Hospital | None = None
+    manual_name: str | None = None
+
+    if payload.hospital_id is not None:
+        hosp = db.get(Hospital, payload.hospital_id)
+
+    if hosp is None:
+        cleaned_manual = normalize_hospital_name(
+            payload.manual_hospital_name or "Emergency Care Facility"
+        )
+        manual_name = cleaned_manual
+        existing = db.scalar(select(Hospital).where(Hospital.name == cleaned_manual))
+        if existing is not None:
+            hosp = existing
+        else:
+            tok = uuid.uuid4().hex[:8]
+            h_user = User(
+                name=cleaned_manual,
+                email=f"facility.{tok}@redobin.local",
+                phone=f"+9187{uuid.uuid4().int % 100000000:08d}",
+                password_hash=_get_demo_hash(),
+                role=UserRole.HOSPITAL.value,
+                is_active=True,
+            )
+            db.add(h_user)
+            db.flush()
+            hosp = Hospital(
+                user_id=h_user.id,
+                name=cleaned_manual,
+                latitude=payload.latitude,
+                longitude=payload.longitude,
+                verified=False,
+                address=payload.hospital_location.strip(),
+                contact_phone=payload.contact_phone,
+            )
+            db.add(hosp)
+            db.flush()
+
+    req_code = f"REQ-{date.today().year}-{secrets.randbelow(9000) + 1000}"
+    hosp_label = manual_name or hosp.name
+
+    formatted_summary = (
+        "URGENT BLOOD REQUIREMENT\n\n"
+        f"Patient: {payload.patient_name}\n"
+        f"Age: {payload.patient_age}\n"
+        f"Gender: {payload.patient_gender}\n"
+        f"Blood Group: {payload.blood_group.value}\n"
+        f"Units Required: {payload.units_needed}\n"
+        f"Hospital: {hosp_label}\n"
+        f"Location: {payload.hospital_location.strip()}\n"
+        f"Contact: {payload.contact_phone}\n\n"
+        "Please contact the requester if you can help."
+    )
+
+    req = BloodRequest(
+        hospital_id=hosp.id,
+        requester_user_id=current_user.id,
+        request_code=req_code,
+        patient_name=payload.patient_name,
+        patient_age=payload.patient_age,
+        patient_sex=payload.patient_gender.strip().lower()[:10],
+        blood_group=payload.blood_group.value,
+        units_needed=payload.units_needed,
+        units_fulfilled=0,
+        urgency=payload.urgency.value,
+        radius_km=5.0,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        status=RequestStatus.OPEN.value,
+        hospital_name_manual=hosp_label,
+        hospital_address=payload.hospital_location.strip(),
+        contact_phone=payload.contact_phone,
+        emergency_description=payload.emergency_description.strip(),
+        message_text=formatted_summary[:500],
+        required_at=ensure_utc(payload.required_at),
+        tracking_stage="Finding Donors",
+    )
+    db.add(req)
+    db.flush()
+
+    # Notify consenting, compatible, available, eligible nearby donors (within 20 km alert zone)
+    today = date.today()
+    allowed_groups = set(compatible_donor_groups(payload.blood_group.value))
+    candidate_donors = list(
+        db.scalars(
+            select(DonorProfile)
+            .join(User, User.id == DonorProfile.user_id)
+            .where(
+                User.is_active.is_(True),
+                DonorProfile.available.is_(True),
+                DonorProfile.contact_consent.is_(True),
+                DonorProfile.blood_group.in_(allowed_groups),
+            )
+        ).all()
+    )
+
+    notified_count = 0
+    for donor in candidate_donors:
+        if donor.user_id == current_user.id:
+            continue
+        dist = haversine_km(
+            payload.latitude, payload.longitude, donor.latitude, donor.longitude
+        )
+        if dist > 20.0:
+            continue
+        elig = evaluate_donor(
+            dob=donor.dob,
+            weight_kg=donor.weight_kg,
+            sex=donor.sex,
+            last_donation_date=donor.last_donation_date,
+            deferred_until=donor.deferred_until,
+            today=today,
+        )
+        if not elig.eligible:
+            continue
+
+        db.add(
+            DonorResponse(
+                request_id=req.id,
+                donor_id=donor.id,
+                status=DonorResponseStatus.NOTIFIED.value,
+            )
+        )
+        db.add(
+            UserNotification(
+                user_id=donor.user_id,
+                request_id=req.id,
+                title=f"Urgent {payload.blood_group.value} Blood Needed ({round(dist, 1)} km)",
+                message=(
+                    f"{hosp_label} requires {payload.units_needed} unit(s) of "
+                    f"{payload.blood_group.value} blood for patient {payload.patient_name}."
+                ),
+            )
+        )
+        notified_count += 1
+
+    db.commit()
+    db.refresh(req)
+
+    return {
+        "request": _serialize_request_card(req),
+        "summary_text": formatted_summary,
+        "notified_donors_count": notified_count,
+        "confirmation_message": (
+            f"Emergency Request {req_code} created successfully. "
+            f"Alerted {notified_count} consenting compatible donor(s) in-app."
+        ),
+    }
+
+
+@router.get("/my-requests", status_code=status.HTTP_200_OK)
+def list_my_emergency_requests(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_request_db),
+) -> list[dict[str, object]]:
+    _expire_overdue_requests(db)
+    rows = list(
+        db.scalars(
+            select(BloodRequest)
+            .options(
+                joinedload(BloodRequest.hospital),
+                joinedload(BloodRequest.donor_responses),
+            )
+            .where(BloodRequest.requester_user_id == current_user.id)
+            .order_by(BloodRequest.id.desc())
+        )
+        .unique()
+        .all()
+    )
+    return [_serialize_request_card(r) for r in rows]
+
+
+@router.patch("/requests/{request_id}/tracking", status_code=status.HTTP_200_OK)
+def update_request_tracking_stage(
+    request_id: int,
+    payload: TrackingStageUpdatePayload,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    req = db.scalar(
+        select(BloodRequest)
+        .options(
+            joinedload(BloodRequest.hospital),
+            joinedload(BloodRequest.donor_responses),
+        )
+        .where(BloodRequest.id == request_id)
+    )
+    if req is None:
+        raise HTTPException(status_code=404, detail="Emergency request not found.")
+    if req.requester_user_id != current_user.id and current_user.role != UserRole.ADMIN.value:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the creator of this emergency request can update its status.",
+        )
+
+    req.tracking_stage = payload.tracking_stage
+    if payload.units_fulfilled is not None:
+        req.units_fulfilled = payload.units_fulfilled
+
+    if payload.tracking_stage == "Request Fulfilled":
+        req.status = RequestStatus.FULFILLED.value
+        req.units_fulfilled = req.units_needed
+        req.location_sharing_active = False
+
+        # Credit verified donation records to any donors who accepted this request
+        hosp_name = req.hospital_name_manual or (
+            req.hospital.name if req.hospital else "Verified Hospital"
+        )
+        for resp in req.donor_responses:
+            if resp.status == DonorResponseStatus.ACCEPTED.value:
+                already_logged = db.scalar(
+                    select(DonationRecord.id).where(
+                        DonationRecord.donor_id == resp.donor_id,
+                        DonationRecord.request_id == req.id,
+                    )
+                )
+                if already_logged is None:
+                    donor = db.get(DonorProfile, resp.donor_id)
+                    if donor is not None:
+                        donor.verified_donations_count = (
+                            donor.verified_donations_count or 0
+                        ) + 1
+                        donor.verified_donor = True
+                        donor.last_donation_date = date.today()
+                        db.add(
+                            DonationRecord(
+                                donor_id=donor.id,
+                                request_id=req.id,
+                                hospital_name=hosp_name,
+                                units_donated=1,
+                                donated_on=date.today(),
+                                verified=True,
+                            )
+                        )
+    elif payload.tracking_stage == "Request Cancelled":
+        req.status = RequestStatus.CLOSED.value
+        req.location_sharing_active = False
+    else:
+        req.status = RequestStatus.OPEN.value
+
+    db.commit()
+    db.refresh(req)
+    return _serialize_request_card(req)
+
+
+# ---------------------------------------------------------------------------
+# 4. Find Blood Donors Nearby (5 km / 10 km / 20 km) + Privacy + WhatsApp
+# ---------------------------------------------------------------------------
+
+
+@router.get("/find-donors", status_code=status.HTTP_200_OK)
+def find_nearby_donors_privacy_safe(
+    blood_group: BloodGroup = Query(...),
+    latitude: float = Query(12.9716, ge=-90.0, le=90.0),
+    longitude: float = Query(77.5946, ge=-180.0, le=180.0),
+    radius_km: float = Query(5.0, gt=0.0, le=50.0),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    today = date.today()
+    allowed_groups = set(compatible_donor_groups(blood_group.value))
+    committed_ids = find_committed_donor_ids(db)
+
+    donors = list(
+        db.scalars(
+            select(DonorProfile)
+            .join(User, User.id == DonorProfile.user_id)
+            .options(joinedload(DonorProfile.user))
+            .where(
+                User.is_active.is_(True),
+                DonorProfile.blood_group.in_(allowed_groups),
+            )
+        ).all()
+    )
+
+    cards: list[dict[str, object]] = []
+    for d in donors:
+        dist = round(haversine_km(latitude, longitude, d.latitude, d.longitude), 1)
+        if dist > radius_km:
+            continue
+
+        elig = evaluate_donor(
+            dob=d.dob,
+            weight_kg=d.weight_kg,
+            sex=d.sex,
+            last_donation_date=d.last_donation_date,
+            deferred_until=d.deferred_until,
+            today=today,
+        )
+        is_ready = bool(d.available and elig.eligible and (d.id not in committed_ids))
+        approx_lat, approx_lon = _approx_privacy_coords(d.id, d.latitude, d.longitude)
+
+        cards.append(
+            {
+                "donor_id": d.id,
+                "display_name": d.user.name,
+                "blood_group": d.blood_group,
+                "approximate_distance_km": dist,
+                "available": is_ready,
+                "availability_label": "Available Now"
+                if is_ready
+                else ("Unavailable" if not d.available else "In Cooldown / Deferred"),
+                "last_donation_date": d.last_donation_date.isoformat()
+                if d.last_donation_date
+                else None,
+                "verified_donor": bool(d.verified_donor),
+                "verified_donations_count": int(d.verified_donations_count or 0),
+                "city": d.city or d.user.city or "Local Area",
+                "can_contact_whatsapp": bool(d.contact_consent and is_ready),
+                "approx_latitude": approx_lat,
+                "approx_longitude": approx_lon,
+            }
+        )
+
+    # Sort by availability first, then approximate distance ascending
+    cards.sort(key=lambda item: (0 if item["available"] else 1, item["approximate_distance_km"]))
+
+    return {
+        "recipient_blood_group": blood_group.value,
+        "compatible_groups": sorted(allowed_groups),
+        "radius_km": radius_km,
+        "count": len(cards),
+        "available_count": sum(1 for c in cards if c["available"]),
+        "donors": cards,
+    }
+
+
+@router.post("/contact-whatsapp", status_code=status.HTTP_200_OK)
+def build_whatsapp_coordination_link(
+    payload: WhatsAppContactPayload,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    donor = db.scalar(
+        select(DonorProfile)
+        .options(joinedload(DonorProfile.user))
+        .where(DonorProfile.id == payload.donor_id)
+    )
+    if donor is None:
+        raise HTTPException(status_code=404, detail="Donor profile not found.")
+    if not donor.contact_consent:
+        raise HTTPException(
+            status_code=403,
+            detail="This donor has disabled external contact sharing.",
+        )
+
+    donor.times_contacted = (donor.times_contacted or 0) + 1
+
+    if payload.request_id is not None:
+        req = db.get(BloodRequest, payload.request_id)
+        if req is not None and req.status == RequestStatus.OPEN.value:
+            if req.tracking_stage in ("Request Submitted", "Finding Donors"):
+                req.tracking_stage = "Donor Contacted"
+
+    db.commit()
+
+    digits = "".join(ch for ch in donor.user.phone if ch.isdigit())
+    if len(digits) == 10:
+        digits = f"91{digits}"
+
+    age_line = f"Patient Age: {payload.patient_age}\n" if payload.patient_age is not None else ""
+    message = (
+        "Hello! I found your donor profile on our blood donation platform.\n\n"
+        "We urgently require blood.\n\n"
+        f"Blood Group: {payload.blood_group.value}\n"
+        f"Units Required: {payload.units_needed}\n"
+        f"{age_line}"
+        f"Hospital: {payload.hospital_name}\n"
+        f"Location: {payload.hospital_location}\n\n"
+        "Would you be available to help? Please let me know whether you can donate "
+        "or if further coordination is needed.\n\n"
+        "Thank you!"
+    )
+
+    from urllib.parse import quote
+
+    wa_url = f"https://wa.me/{digits}?text={quote(message)}"
+    return {
+        "whatsapp_url": wa_url,
+        "prefilled_message": message,
+        "donor_display_name": donor.user.name,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 5. Donate Your Blood & Donor Dashboard (Badges, History, Alerts)
+# ---------------------------------------------------------------------------
+
+
+@router.post("/donor-register", status_code=status.HTTP_200_OK)
+def register_or_update_donor_section(
+    payload: DonorSectionRegisterPayload,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    if current_user.role != UserRole.DONOR.value:
+        raise HTTPException(
+            status_code=403,
+            detail="Only donor accounts can register a donor profile.",
+        )
+
+    phone_conflict = db.scalar(
+        select(User.id).where(
+            User.phone == payload.phone,
+            User.id != current_user.id,
+        )
+    )
+    if phone_conflict is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Another account is already using this phone number.",
+        )
+
+    current_user.name = payload.full_name
+    current_user.phone = payload.phone
+    current_user.city = payload.city.strip()
+    current_user.blood_group = payload.blood_group.value
+    if payload.gender:
+        current_user.gender = payload.gender.strip().lower()
+
+    sex_norm = "female" if (payload.gender and payload.gender.strip().lower().startswith("f")) else "male"
+    today = date.today()
+    approx_dob = date(today.year - payload.age, today.month, min(today.day, 28))
+
+    donor = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
+    if donor is None:
+        donor = DonorProfile(user_id=current_user.id)
+        db.add(donor)
+
+    donor.blood_group = payload.blood_group.value
+    donor.sex = sex_norm
+    donor.dob = approx_dob
+    donor.weight_kg = max(donor.weight_kg or 62.0, 55.0)
+    donor.latitude = payload.latitude
+    donor.longitude = payload.longitude
+    donor.last_donation_date = payload.last_donation_date
+    donor.available = payload.available
+    donor.city = payload.city.strip()
+    donor.contact_consent = payload.contact_consent
+
+    db.commit()
+    db.refresh(donor)
+
+    elig = evaluate_donor(
+        dob=donor.dob,
+        weight_kg=donor.weight_kg,
+        sex=donor.sex,
+        last_donation_date=donor.last_donation_date,
+        deferred_until=donor.deferred_until,
+        today=today,
+    )
+
+    return {
+        "message": "Donor profile saved to the emergency donor network.",
+        "eligible_preliminary": elig.eligible,
+        "eligibility_reasons": list(elig.reasons),
+        "donor_id": donor.id,
+    }
+
+
+@router.get("/donor-dashboard", status_code=status.HTTP_200_OK)
+def get_donor_dashboard(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    _expire_overdue_requests(db)
+    donor = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
+    if donor is None:
+        return {
+            "registered": False,
+            "badges": _compute_donor_badges(0),
+            "history": [],
+            "nearby_requests": [],
+        }
+
+    today = date.today()
+    elig = evaluate_donor(
+        dob=donor.dob,
+        weight_kg=donor.weight_kg,
+        sex=donor.sex,
+        last_donation_date=donor.last_donation_date,
+        deferred_until=donor.deferred_until,
+        today=today,
+    )
+
+    history_rows = list(
+        db.scalars(
+            select(DonationRecord)
+            .where(DonationRecord.donor_id == donor.id)
+            .order_by(DonationRecord.donated_on.desc(), DonationRecord.id.desc())
+        ).all()
+    )
+    verified_total = max(
+        int(donor.verified_donations_count or 0),
+        sum(1 for h in history_rows if h.verified),
+    )
+
+    open_reqs = list(
+        db.scalars(
+            select(BloodRequest)
+            .options(
+                joinedload(BloodRequest.hospital),
+                joinedload(BloodRequest.donor_responses),
+            )
+            .where(BloodRequest.status == RequestStatus.OPEN.value)
+            .order_by(BloodRequest.id.desc())
+        )
+        .unique()
+        .all()
+    )
+
+    nearby_compatible: list[dict[str, object]] = []
+    for req in open_reqs:
+        if not can_donate(donor.blood_group, req.blood_group):
+            continue
+        dist = round(
+            haversine_km(donor.latitude, donor.longitude, req.latitude, req.longitude),
+            1,
+        )
+        if dist > 20.0:
+            continue
+        my_resp = next((r for r in req.donor_responses if r.donor_id == donor.id), None)
+        card = _serialize_request_card(req)
+        card["distance_km"] = dist
+        card["my_response_status"] = my_resp.status if my_resp else "notified"
+        nearby_compatible.append(card)
+
+    nearby_compatible.sort(key=lambda item: item["distance_km"])
+
+    return {
+        "registered": True,
+        "profile": {
+            "donor_id": donor.id,
+            "full_name": current_user.name,
+            "age": age_on(donor.dob, today),
+            "blood_group": donor.blood_group,
+            "gender": current_user.gender or donor.sex,
+            "phone": current_user.phone,
+            "city": donor.city or current_user.city or "Local Area",
+            "latitude": donor.latitude,
+            "longitude": donor.longitude,
+            "available": donor.available,
+            "contact_consent": donor.contact_consent,
+            "last_donation_date": donor.last_donation_date.isoformat()
+            if donor.last_donation_date
+            else None,
+            "verified_donor": bool(donor.verified_donor),
+            "verified_donations_count": verified_total,
+            "times_contacted": int(donor.times_contacted or 0),
+            "eligible_preliminary": elig.eligible,
+            "eligibility_reasons": list(elig.reasons),
+            "next_eligible_date": elig.next_eligible_date.isoformat()
+            if elig.next_eligible_date
+            else None,
+        },
+        "badges": _compute_donor_badges(verified_total),
+        "history": [
+            {
+                "id": h.id,
+                "hospital_name": h.hospital_name,
+                "units_donated": h.units_donated,
+                "donated_on": h.donated_on.isoformat(),
+                "verified": h.verified,
+            }
+            for h in history_rows
+        ],
+        "nearby_requests": nearby_compatible,
+    }
+
+
+@router.post("/donor-respond/{request_id}", status_code=status.HTTP_200_OK)
+def donor_respond_to_emergency(
+    request_id: int,
+    action: Literal["accept", "decline"] = Query(...),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    donor = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
+    if donor is None:
+        raise HTTPException(status_code=404, detail="Register your donor profile first.")
+
+    req = db.get(BloodRequest, request_id)
+    if req is None:
+        raise HTTPException(status_code=404, detail="Emergency request not found.")
+    if req.status != RequestStatus.OPEN.value:
+        raise HTTPException(status_code=409, detail="This request is no longer open.")
+
+    resp = db.scalar(
+        select(DonorResponse).where(
+            DonorResponse.request_id == req.id,
+            DonorResponse.donor_id == donor.id,
+        )
+    )
+    now = datetime.now(timezone.utc)
+    if resp is None:
+        resp = DonorResponse(
+            request_id=req.id,
+            donor_id=donor.id,
+            status=DonorResponseStatus.NOTIFIED.value,
+        )
+        db.add(resp)
+
+    if action == "accept":
+        resp.status = DonorResponseStatus.ACCEPTED.value
+        resp.responded_at = now
+        req.tracking_stage = "Donation Coordinated"
+        if req.requester_user_id:
+            db.add(
+                UserNotification(
+                    user_id=req.requester_user_id,
+                    request_id=req.id,
+                    title="A Donor Accepted Your Emergency Request!",
+                    message=(
+                        f"{current_user.name} ({donor.blood_group}) offered to help with "
+                        f"request {req.request_code or req.id}. Please coordinate hospital screening."
+                    ),
+                )
+            )
+    else:
+        resp.status = DonorResponseStatus.DECLINED.value
+        resp.responded_at = now
+
+    db.commit()
+    return {"request_id": req.id, "my_status": resp.status, "tracking_stage": req.tracking_stage}
+
+
+# ---------------------------------------------------------------------------
+# 6. Nearby Hospitals & Blood Banks + Notifications
+# ---------------------------------------------------------------------------
+
+
+@router.get("/hospitals", status_code=status.HTTP_200_OK)
+def search_hospitals_and_blood_banks(
+    q: Optional[str] = Query(default=None, max_length=120),
+    latitude: float = Query(12.9716, ge=-90.0, le=90.0),
+    longitude: float = Query(77.5946, ge=-180.0, le=180.0),
+    db: Session = Depends(get_request_db),
+) -> list[dict[str, object]]:
+    hospitals = list(
+        db.scalars(
+            select(Hospital)
+            .join(User, User.id == Hospital.user_id)
+            .options(joinedload(Hospital.user))
+            .where(User.is_active.is_(True))
+        ).all()
+    )
+
+    search_term = q.strip().lower() if q else ""
+    results: list[dict[str, object]] = []
+    for h in hospitals:
+        addr = h.address or f"{h.name}, {h.city or 'Medical District'}"
+        if search_term and search_term not in h.name.lower() and search_term not in addr.lower():
+            continue
+        dist = round(haversine_km(latitude, longitude, h.latitude, h.longitude), 1)
+        phone = h.contact_phone or (h.user.phone if h.verified else None)
+        directions_url = (
+            f"https://www.openstreetmap.org/directions?from={latitude},{longitude}"
+            f"&to={h.latitude},{h.longitude}"
+        )
+        results.append(
+            {
+                "id": h.id,
+                "name": h.name,
+                "address": addr,
+                "city": h.city or "Local City",
+                "contact_phone": phone,
+                "distance_km": dist,
+                "latitude": h.latitude,
+                "longitude": h.longitude,
+                "verified": bool(h.verified),
+                "directions_url": directions_url,
+            }
+        )
+
+    results.sort(key=lambda item: (0 if item["verified"] else 1, item["distance_km"]))
+    return results
+
+
+@router.get("/notifications", status_code=status.HTTP_200_OK)
+def get_my_notifications(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    rows = list(
+        db.scalars(
+            select(UserNotification)
+            .where(UserNotification.user_id == current_user.id)
+            .order_by(UserNotification.id.desc())
+            .limit(25)
+        ).all()
+    )
+    return {
+        "unread_count": sum(1 for n in rows if not n.is_read),
+        "items": [
+            {
+                "id": n.id,
+                "request_id": n.request_id,
+                "title": n.title,
+                "message": n.message,
+                "is_read": n.is_read,
+                "created_at": n.created_at.isoformat(),
+            }
+            for n in rows
+        ],
+    }
+
+
+@router.post("/notifications/read-all", status_code=status.HTTP_200_OK)
+def mark_all_notifications_read(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_request_db),
+) -> dict[str, str]:
+    rows = list(
+        db.scalars(
+            select(UserNotification).where(
+                UserNotification.user_id == current_user.id,
+                UserNotification.is_read.is_(False),
+            )
+        ).all()
+    )
+    for n in rows:
+        n.is_read = True
+    db.commit()
+    return {"message": "Notifications marked as read."}

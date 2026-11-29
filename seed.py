@@ -158,6 +158,9 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
                 latitude=round(_BASE_LAT + dlat, 6),
                 longitude=round(_BASE_LON + dlon, 6),
                 verified=True,
+                address=f"{h_name}, Bengaluru Medical Corridor",
+                city="Bengaluru",
+                contact_phone=h_phone,
             )
         )
         hospital_users_by_email[h_email] = h_user
@@ -215,6 +218,10 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
                 last_donation_date=last_don,
                 deferred_until=deferred_until,
                 available=True,
+                city="Bengaluru",
+                contact_consent=True,
+                verified_donor=(days_since_don is not None),
+                verified_donations_count=(2 if days_since_don and days_since_don >= 150 else (1 if days_since_don else 0)),
             )
         )
         created_donors += 1
