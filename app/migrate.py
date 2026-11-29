@@ -17,6 +17,13 @@ _USER_ADDITIVE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("last_login_at", "DATETIME"),
 )
 
+_BLOOD_REQUEST_ADDITIVE_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("patient_age", "INTEGER"),
+    ("patient_sex", "VARCHAR(10)"),
+    ("message_text", "VARCHAR(500)"),
+    ("location_sharing_active", "BOOLEAN NOT NULL DEFAULT 0"),
+)
+
 
 def run_migrations(
     target_engine: Engine | None = None,
@@ -52,6 +59,21 @@ def run_migrations(
                         text(f"ALTER TABLE users ADD COLUMN {col_name} {col_ddl}")
                     )
                     action = f"Added column users.{col_name}"
+                    applied_actions.append(action)
+                    logger.info(action)
+
+        if "blood_requests" in existing_tables:
+            existing_req_cols = {
+                col["name"] for col in inspector.get_columns("blood_requests")
+            }
+            for col_name, col_ddl in _BLOOD_REQUEST_ADDITIVE_COLUMNS:
+                if col_name not in existing_req_cols:
+                    connection.execute(
+                        text(
+                            f"ALTER TABLE blood_requests ADD COLUMN {col_name} {col_ddl}"
+                        )
+                    )
+                    action = f"Added column blood_requests.{col_name}"
                     applied_actions.append(action)
                     logger.info(action)
 

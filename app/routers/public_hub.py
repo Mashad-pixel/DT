@@ -17,6 +17,7 @@ from app.models import (
     DonorResponse,
     DonorResponseStatus,
     Hospital,
+    IssueReport,
     RequestStatus,
     RequestUrgency,
     User,
@@ -154,6 +155,63 @@ class DemoGeneratePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mode: Literal["ensure", "add_batch"] = "add_batch"
+    latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
+    include_nearby_bank: bool = False
+
+
+class EmergencyContactDonorPayload(BaseModel):
+    """Create a tracked Redobin emergency request for a specific 5km donor and build WhatsApp message."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    requester_name: str
+    contact_phone: str
+    blood_group: BloodGroup
+    units_needed: int = Field(ge=1, le=50)
+    patient_sex: BiologicalSex
+    patient_age: int = Field(ge=0, le=120)
+    latitude: float = Field(ge=-90.0, le=90.0, allow_inf_nan=False)
+    longitude: float = Field(ge=-180.0, le=180.0, allow_inf_nan=False)
+    donor_id: int = Field(gt=0)
+    custom_message: Optional[str] = Field(default=None, max_length=450)
+
+    @field_validator("requester_name")
+    @classmethod
+    def check_req_name(cls, v: str) -> str:
+        return normalize_hospital_name(v)
+
+    @field_validator("contact_phone")
+    @classmethod
+    def check_req_phone(cls, v: str) -> str:
+        return normalize_phone_number(v)
+
+
+class DonorDecisionPayload(BaseModel):
+    """Donor accepts or declines an emergency Redobin blood request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: int = Field(gt=0)
+    donor_id: int = Field(gt=0)
+    decision: Literal["accept", "decline"]
+
+
+class BloodAcceptedCompletePayload(BaseModel):
+    """Requester confirms blood was received/accepted, terminating live location sharing."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: int = Field(gt=0)
+
+
+class IssueReportCreatePayload(BaseModel):
+    """Payload for reporting an issue from the Redobin settings slide-out drawer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reporter_name: Optional[str] = Field(default=None, max_length=150)
+    description: str = Field(min_length=3, max_length=1000)
 
 
 @router.get(
@@ -674,4 +732,468 @@ def generate_demo_data_endpoint(
 
     if payload.mode == "ensure":
         return seed_demo_dataset(db)
-    return generate_extra_demo_batch(db)
+    return generate_extra_demo_batch(
+        db,
+        center_lat=payload.latitude,
+        center_lon=payload.longitude,
+        include_nearby_bank=payload.include_nearby_bank,
+    )
+
+
+@router.get(
+    "/search-banks",
+    status_code=status.HTTP_200_OK,
+    summary="Search registered blood banks / hospitals within 7 km radius first",
+)
+def search_blood_banks_within_radius(
+    latitude: float = Query(..., ge=-90.0, le=90.0),
+    longitude: float = Query(..., ge=-180.0, le=180.0),
+    radius_km: float = Query(7.0, gt=0.0, le=50.0),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    hospitals = list(
+        db.scalars(
+            select(Hospital)
+            .join(User, User.id == Hospital.user_id)
+            .options(joinedload(Hospital.user))
+            .where(User.is_active.is_(True))
+        ).all()
+    )
+
+    nearby_banks: list[dict[str, object]] = []
+    for hosp in hospitals:
+        dist = round(
+            haversine_km(latitude, longitude, hosp.latitude, hosp.longitude),
+            2,
+        )
+        if dist <= radius_km:
+            nearby_banks.append(
+                {
+                    "id": hosp.id,
+                    "name": hosp.name,
+                    "phone": hosp.user.phone,
+                    "distance_km": dist,
+                    "latitude": hosp.latitude,
+                    "longitude": hosp.longitude,
+                    "verified": hosp.verified,
+                }
+            )
+
+    nearby_banks.sort(key=lambda b: b["distance_km"])
+    return {
+        "banks_found": len(nearby_banks) > 0,
+        "radius_km": radius_km,
+        "count": len(nearby_banks),
+        "banks": nearby_banks,
+    }
+
+
+@router.get(
+    "/donors-within-5km",
+    status_code=status.HTTP_200_OK,
+    summary="Search compatible eligible individual donors (not banks) strictly within 5 km",
+)
+def search_donors_within_5km(
+    blood_group: BloodGroup = Query(...),
+    latitude: float = Query(..., ge=-90.0, le=90.0),
+    longitude: float = Query(..., ge=-180.0, le=180.0),
+    radius_km: float = Query(5.0, gt=0.0, le=25.0),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    today = date.today()
+    allowed_groups = set(compatible_donor_groups(blood_group.value))
+    committed_ids = find_committed_donor_ids(db)
+
+    donors = list(
+        db.scalars(
+            select(DonorProfile)
+            .join(User, User.id == DonorProfile.user_id)
+            .options(joinedload(DonorProfile.user))
+            .where(
+                User.is_active.is_(True),
+                DonorProfile.available.is_(True),
+                DonorProfile.blood_group.in_(allowed_groups),
+            )
+        ).all()
+    )
+
+    matched: list[dict[str, object]] = []
+    for d in donors:
+        if d.id in committed_ids:
+            continue
+        dist = round(haversine_km(latitude, longitude, d.latitude, d.longitude), 2)
+        if dist > radius_km:
+            continue
+
+        elig = evaluate_donor(
+            dob=d.dob,
+            weight_kg=d.weight_kg,
+            sex=d.sex,
+            last_donation_date=d.last_donation_date,
+            deferred_until=d.deferred_until,
+            today=today,
+        )
+        if not elig.eligible:
+            continue
+
+        whatsapp_digits = "".join(ch for ch in d.user.phone if ch.isdigit())
+        matched.append(
+            {
+                "donor_id": d.id,
+                "name": d.user.name,
+                "phone": d.user.phone,
+                "whatsapp_digits": whatsapp_digits,
+                "blood_group": d.blood_group,
+                "sex": d.sex,
+                "age": age_on(d.dob, today),
+                "distance_km": dist,
+            }
+        )
+
+    matched.sort(key=lambda item: item["distance_km"])
+    return {
+        "recipient_blood_group": blood_group.value,
+        "compatible_groups": sorted(allowed_groups),
+        "radius_km": radius_km,
+        "count": len(matched),
+        "donors": matched,
+    }
+
+
+@router.post(
+    "/emergency-contact-donor",
+    status_code=status.HTTP_201_CREATED,
+    summary="Create an emergency donor request, generate informative WhatsApp message, and notify donor",
+)
+def emergency_contact_donor(
+    payload: EmergencyContactDonorPayload,
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    from seed import _get_demo_hash
+
+    donor = db.scalar(
+        select(DonorProfile)
+        .options(joinedload(DonorProfile.user))
+        .where(DonorProfile.id == payload.donor_id)
+    )
+    if donor is None:
+        raise HTTPException(status_code=404, detail="Selected donor not found.")
+    if not can_donate(donor.blood_group, payload.blood_group.value):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Donor ({donor.blood_group}) is not compatible with {payload.blood_group.value}.",
+        )
+
+    # Create or update requester Hospital anchor
+    existing_hosp = db.scalar(
+        select(Hospital)
+        .options(joinedload(Hospital.user))
+        .where(Hospital.name == payload.requester_name)
+    )
+    if existing_hosp is not None:
+        existing_hosp.latitude = payload.latitude
+        existing_hosp.longitude = payload.longitude
+        hosp = existing_hosp
+    else:
+        token = uuid.uuid4().hex[:8]
+        phone = payload.contact_phone
+        if db.scalar(select(User.id).where(User.phone == phone)) is not None:
+            phone = f"+9188{uuid.uuid4().int % 100000000:08d}"
+
+        h_user = User(
+            name=payload.requester_name,
+            email=f"emergency.{token}@redobin.local",
+            phone=phone,
+            password_hash=_get_demo_hash(),
+            role=UserRole.HOSPITAL.value,
+            is_active=True,
+        )
+        db.add(h_user)
+        db.flush()
+        hosp = Hospital(
+            user_id=h_user.id,
+            name=payload.requester_name,
+            latitude=payload.latitude,
+            longitude=payload.longitude,
+            verified=True,
+        )
+        db.add(hosp)
+        db.flush()
+
+    pack_word = "pack" if payload.units_needed == 1 else "packs"
+    generated_msg = (
+        payload.custom_message.strip()
+        if payload.custom_message and payload.custom_message.strip()
+        else (
+            f"URGENT BLOOD NEED (Redobin): {payload.blood_group.value} blood, "
+            f"{payload.units_needed} {pack_word}, {payload.patient_sex.value} and "
+            f"{payload.patient_age}yrs old. Requested by {payload.requester_name} "
+            f"({payload.contact_phone})."
+        )
+    )
+
+    req = BloodRequest(
+        hospital_id=hosp.id,
+        blood_group=payload.blood_group.value,
+        units_needed=payload.units_needed,
+        units_fulfilled=0,
+        urgency=RequestUrgency.CRITICAL.value,
+        radius_km=5.0,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        status=RequestStatus.OPEN.value,
+        patient_age=payload.patient_age,
+        patient_sex=payload.patient_sex.value,
+        message_text=generated_msg,
+        location_sharing_active=False,
+    )
+    db.add(req)
+    db.flush()
+
+    resp = DonorResponse(
+        request_id=req.id,
+        donor_id=donor.id,
+        status=DonorResponseStatus.NOTIFIED.value,
+        responded_at=None,
+    )
+    db.add(resp)
+    db.commit()
+    db.refresh(req)
+
+    whatsapp_digits = "".join(ch for ch in donor.user.phone if ch.isdigit())
+    return {
+        "request_id": req.id,
+        "donor_id": donor.id,
+        "donor_name": donor.user.name,
+        "donor_phone": donor.user.phone,
+        "whatsapp_digits": whatsapp_digits,
+        "message_text": generated_msg,
+        "respond_query": f"?respond={req.id}&donor={donor.id}",
+    }
+
+
+@router.get(
+    "/request-session/{request_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Inspect emergency request status and live shared locations (active only while accepted)",
+)
+def get_emergency_request_session(
+    request_id: int,
+    donor_id: Optional[int] = Query(default=None),
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    req = db.scalar(
+        select(BloodRequest)
+        .options(
+            joinedload(BloodRequest.hospital).joinedload(Hospital.user),
+            joinedload(BloodRequest.donor_responses)
+            .joinedload(DonorResponse.donor)
+            .joinedload(DonorProfile.user),
+        )
+        .where(BloodRequest.id == request_id)
+    )
+    if req is None:
+        raise HTTPException(status_code=404, detail="Emergency request not found.")
+
+    target_resp: DonorResponse | None = None
+    if donor_id is not None:
+        for r in req.donor_responses:
+            if r.donor_id == donor_id:
+                target_resp = r
+                break
+    if target_resp is None and req.donor_responses:
+        # Prefer accepted response if present, else first notified
+        accepted_list = [
+            r
+            for r in req.donor_responses
+            if r.status == DonorResponseStatus.ACCEPTED.value
+        ]
+        target_resp = accepted_list[0] if accepted_list else req.donor_responses[0]
+
+    sharing_live = bool(
+        req.location_sharing_active
+        and req.status == RequestStatus.OPEN.value
+        and target_resp is not None
+        and target_resp.status == DonorResponseStatus.ACCEPTED.value
+    )
+
+    shared_locations = None
+    if sharing_live and target_resp is not None:
+        d_prof = target_resp.donor
+        shared_locations = {
+            "requester": {
+                "name": req.hospital.name,
+                "latitude": req.latitude,
+                "longitude": req.longitude,
+            },
+            "donor": {
+                "name": d_prof.user.name,
+                "phone": d_prof.user.phone,
+                "blood_group": d_prof.blood_group,
+                "latitude": d_prof.latitude,
+                "longitude": d_prof.longitude,
+            },
+            "distance_km": round(
+                haversine_km(
+                    req.latitude,
+                    req.longitude,
+                    d_prof.latitude,
+                    d_prof.longitude,
+                ),
+                2,
+            ),
+        }
+
+    return {
+        "request_id": req.id,
+        "requester_name": req.hospital.name,
+        "requester_phone": req.hospital.user.phone,
+        "blood_group": req.blood_group,
+        "units_needed": req.units_needed,
+        "units_fulfilled": req.units_fulfilled,
+        "patient_sex": req.patient_sex,
+        "patient_age": req.patient_age,
+        "message_text": req.message_text,
+        "request_status": req.status,
+        "donor_id": target_resp.donor_id if target_resp else None,
+        "donor_name": target_resp.donor.user.name if target_resp else None,
+        "donor_blood_group": target_resp.donor.blood_group if target_resp else None,
+        "donor_response_status": target_resp.status if target_resp else "pending",
+        "location_sharing_active": sharing_live,
+        "shared_locations": shared_locations,
+    }
+
+
+@router.post(
+    "/donor-decision",
+    status_code=status.HTTP_200_OK,
+    summary="Donor accepts or declines an emergency need (accepting starts mutual location sharing)",
+)
+def record_donor_decision(
+    payload: DonorDecisionPayload,
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    req = db.get(BloodRequest, payload.request_id)
+    if req is None:
+        raise HTTPException(status_code=404, detail="Emergency request not found.")
+
+    donor = db.scalar(
+        select(DonorProfile)
+        .options(joinedload(DonorProfile.user))
+        .where(DonorProfile.id == payload.donor_id)
+    )
+    if donor is None:
+        raise HTTPException(status_code=404, detail="Donor not found.")
+
+    resp = db.scalar(
+        select(DonorResponse).where(
+            DonorResponse.request_id == req.id,
+            DonorResponse.donor_id == donor.id,
+        )
+    )
+    now = datetime.now(timezone.utc)
+    if resp is None:
+        resp = DonorResponse(
+            request_id=req.id,
+            donor_id=donor.id,
+            status=DonorResponseStatus.NOTIFIED.value,
+        )
+        db.add(resp)
+
+    if payload.decision == "accept":
+        if req.status != RequestStatus.OPEN.value:
+            raise HTTPException(
+                status_code=409,
+                detail="This blood request is already closed or fulfilled.",
+            )
+        resp.status = DonorResponseStatus.ACCEPTED.value
+        resp.responded_at = now
+        req.location_sharing_active = True
+    else:
+        resp.status = DonorResponseStatus.DECLINED.value
+        resp.responded_at = now
+        req.location_sharing_active = False
+
+    db.commit()
+    return get_emergency_request_session(req.id, donor_id=donor.id, db=db)
+
+
+@router.post(
+    "/complete-blood-accepted",
+    status_code=status.HTTP_200_OK,
+    summary="End live location sharing when user clicks 'Blood Accepted'",
+)
+def complete_blood_accepted(
+    payload: BloodAcceptedCompletePayload,
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    req = db.get(BloodRequest, payload.request_id)
+    if req is None:
+        raise HTTPException(status_code=404, detail="Emergency request not found.")
+
+    req.location_sharing_active = False
+    req.units_fulfilled = req.units_needed
+    req.status = RequestStatus.FULFILLED.value
+    db.commit()
+
+    return {
+        "request_id": req.id,
+        "request_status": req.status,
+        "location_sharing_active": False,
+        "message": "Blood accepted! Live location sharing between donor and requester has ended.",
+    }
+
+
+@router.post(
+    "/issues",
+    status_code=status.HTTP_201_CREATED,
+    summary="Save an issue report submitted from the Redobin settings drawer",
+)
+def submit_issue_report(
+    payload: IssueReportCreatePayload,
+    db: Session = Depends(get_request_db),
+) -> dict[str, object]:
+    cleaned_desc = payload.description.strip()
+    if len(cleaned_desc) < 3:
+        raise HTTPException(
+            status_code=422,
+            detail="Please describe the issue in at least 3 characters.",
+        )
+
+    issue = IssueReport(
+        reporter_name=payload.reporter_name.strip() if payload.reporter_name else None,
+        description=cleaned_desc,
+    )
+    db.add(issue)
+    db.commit()
+    db.refresh(issue)
+    return {
+        "id": issue.id,
+        "reporter_name": issue.reporter_name,
+        "description": issue.description,
+        "created_at": issue.created_at.isoformat(),
+    }
+
+
+@router.get(
+    "/issues",
+    status_code=status.HTTP_200_OK,
+    summary="List recent user-reported issues",
+)
+def list_issue_reports(
+    db: Session = Depends(get_request_db),
+) -> list[dict[str, object]]:
+    rows = list(
+        db.scalars(
+            select(IssueReport).order_by(IssueReport.id.desc()).limit(20)
+        ).all()
+    )
+    return [
+        {
+            "id": r.id,
+            "reporter_name": r.reporter_name or "Anonymous User",
+            "description": r.description,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]

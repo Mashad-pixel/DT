@@ -44,12 +44,14 @@ def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
         index_res = client.get("/")
         assert index_res.status_code == 200
         assert "text/html" in index_res.headers["content-type"]
-        assert "Blood Donor Match" in index_res.text
+        assert "Redobin" in index_res.text
+        assert "API Docs" not in index_res.text
+        assert "SQLite Ready" not in index_res.text
         assert "/static/app.js" in index_res.text
 
         css_res = client.get("/static/styles.css")
         assert css_res.status_code == 200
-        assert "--crimson" in css_res.text
+        assert "--red:" in css_res.text
 
         js_res = client.get("/static/app.js")
         assert js_res.status_code == 200
@@ -312,4 +314,102 @@ def test_public_hub_ask_blood_donate_search_nearest_and_demo_batches(
         assert fulfill_res.status_code == 200
         assert fulfill_res.json()["request_status"] == "fulfilled"
         assert fulfill_res.json()["units_fulfilled"] == 1
+
+
+def test_redobin_7km_bank_miss_5km_donor_whatsapp_and_live_location_lifecycle(
+    temp_db_path: Path,
+) -> None:
+    settings = Settings(app_env="testing", database_path=temp_db_path)
+    with TestClient(create_app(settings)) as client:
+        # User at (15.0000, 75.0000) — seed demo batch without nearby banks (>7km away)
+        seed_res = client.post(
+            "/api/hub/generate-demo",
+            json={
+                "mode": "add_batch",
+                "latitude": 15.0000,
+                "longitude": 75.0000,
+                "include_nearby_bank": False,
+            },
+        )
+        assert seed_res.status_code == 200
+
+        # 1. Search blood banks within 7 km -> must report no bank nearby
+        banks = client.get(
+            "/api/hub/search-banks?latitude=15.0000&longitude=75.0000&radius_km=7.0"
+        ).json()
+        assert banks["banks_found"] is False
+        assert banks["count"] == 0
+
+        # 2. Search individual donors within 5 km for A+ blood
+        donors_5km = client.get(
+            "/api/hub/donors-within-5km?blood_group=A%2B&latitude=15.0000&longitude=75.0000&radius_km=5.0"
+        ).json()
+        assert donors_5km["count"] >= 1
+        chosen = donors_5km["donors"][0]
+        assert chosen["distance_km"] <= 5.0
+
+        # 3. Choose donor -> generates WhatsApp message ("A+ blood, 8 packs, male and 24yrs old")
+        contact_res = client.post(
+            "/api/hub/emergency-contact-donor",
+            json={
+                "requester_name": "Rohan Patient",
+                "contact_phone": "+919812345678",
+                "blood_group": "A+",
+                "units_needed": 8,
+                "patient_sex": "male",
+                "patient_age": 24,
+                "latitude": 15.0000,
+                "longitude": 75.0000,
+                "donor_id": chosen["donor_id"],
+            },
+        )
+        assert contact_res.status_code == 201
+        c_body = contact_res.json()
+        req_id = c_body["request_id"]
+        assert "A+ blood, 8 packs, male and 24yrs old" in c_body["message_text"]
+        assert len(c_body["whatsapp_digits"]) >= 10
+
+        # 4. Before donor accepts, live locations are NOT shared
+        before = client.get(f"/api/hub/request-session/{req_id}").json()
+        assert before["location_sharing_active"] is False
+        assert before["shared_locations"] is None
+
+        # 5. Donor accepts -> mutual location sharing becomes active
+        accepted = client.post(
+            "/api/hub/donor-decision",
+            json={
+                "request_id": req_id,
+                "donor_id": chosen["donor_id"],
+                "decision": "accept",
+            },
+        ).json()
+        assert accepted["location_sharing_active"] is True
+        assert accepted["shared_locations"] is not None
+        assert accepted["shared_locations"]["requester"]["latitude"] == 15.0
+
+        # 6. User clicks 'Blood Accepted' -> location sharing ends immediately
+        ended = client.post(
+            "/api/hub/complete-blood-accepted",
+            json={"request_id": req_id},
+        )
+        assert ended.status_code == 200
+        assert ended.json()["location_sharing_active"] is False
+
+        after = client.get(f"/api/hub/request-session/{req_id}").json()
+        assert after["location_sharing_active"] is False
+        assert after["shared_locations"] is None
+        assert after["request_status"] == "fulfilled"
+
+        # 7. Settings drawer Issue reporting saves & lists issues
+        issue_res = client.post(
+            "/api/hub/issues",
+            json={
+                "reporter_name": "Mobile Tester",
+                "description": "Map pin loaded slightly slowly on 3G.",
+            },
+        )
+        assert issue_res.status_code == 201
+        issues_list = client.get("/api/hub/issues").json()
+        assert any("Map pin loaded" in item["description"] for item in issues_list)
+
 

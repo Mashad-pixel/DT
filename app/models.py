@@ -377,6 +377,15 @@ class BloodRequest(Base):
         server_default=text("'open'"),
         index=True,
     )
+    patient_age: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    patient_sex: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    message_text: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    location_sharing_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("0"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -441,6 +450,28 @@ class DonorResponse(Base):
     donor: Mapped["DonorProfile"] = relationship(
         "DonorProfile",
         back_populates="responses",
+    )
+
+
+class IssueReport(Base):
+    """User-submitted app issues from the Redobin settings drawer."""
+
+    __tablename__ = "issue_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    reporter_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    description: Mapped[str] = mapped_column(String(1000), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utc_now,
+        server_default=func.now(),
     )
 
 

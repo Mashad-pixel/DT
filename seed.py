@@ -257,11 +257,17 @@ def generate_extra_demo_batch(
     *,
     donor_count: int = 8,
     request_count: int = 2,
+    center_lat: float | None = None,
+    center_lon: float | None = None,
+    include_nearby_bank: bool = False,
 ) -> dict[str, object]:
     """Ensure base demo data exists, then generate an additional batch of realistic donors & requests."""
     base_res = seed_demo_dataset(db)
-    if base_res["seeded"]:
+    if base_res["seeded"] and center_lat is None and center_lon is None:
         return base_res
+
+    anchor_lat = center_lat if center_lat is not None else _BASE_LAT
+    anchor_lon = center_lon if center_lon is not None else _BASE_LON
 
     shared_hash = _get_demo_hash()
     today = date.today()
@@ -269,17 +275,19 @@ def generate_extra_demo_batch(
     all_groups = [g.value for g in BloodGroup]
 
     added_donors = 0
-    for _ in range(donor_count):
+    for idx in range(donor_count):
         token = uuid.uuid4().hex[:6]
         first = rng.choice(_FIRST_NAMES).capitalize()
         last = rng.choice(_LAST_NAMES).capitalize()
         sex = rng.choice([BiologicalSex.MALE.value, BiologicalSex.FEMALE.value])
-        group = rng.choice(all_groups)
-        age = rng.randint(19, 58)
-        weight = round(rng.uniform(52.0, 86.0), 1)
-        dlat = rng.uniform(-0.045, 0.045)
-        dlon = rng.uniform(-0.045, 0.045)
-        days_ago = rng.choice([None, 130, 165, 210, 45])
+        # Guarantee at least two universal O- and A+/O+ donors within 5 km
+        group = "O-" if idx == 0 else ("A+" if idx == 1 else rng.choice(all_groups))
+        age = rng.randint(19, 55)
+        weight = round(rng.uniform(54.0, 86.0), 1)
+        # Keep generated donors strictly within ~0.8 km - 4.2 km (inside 5 km radius!)
+        dlat = rng.uniform(-0.026, 0.026)
+        dlon = rng.uniform(-0.026, 0.026)
+        days_ago = rng.choice([None, 135, 170, 220])
         phone_tail = f"{rng.randint(10000000, 99999999)}"
         phone = f"+9197{phone_tail}"
         while db.scalar(select(User.id).where(User.phone == phone)) is not None:
@@ -303,8 +311,8 @@ def generate_extra_demo_batch(
                 sex=sex,
                 dob=date(today.year - age, rng.randint(1, 12), rng.randint(1, 28)),
                 weight_kg=weight,
-                latitude=round(_BASE_LAT + dlat, 6),
-                longitude=round(_BASE_LON + dlon, 6),
+                latitude=round(anchor_lat + dlat, 6),
+                longitude=round(anchor_lon + dlon, 6),
                 last_donation_date=(today - timedelta(days=days_ago)) if days_ago else None,
                 deferred_until=None,
                 available=True,
@@ -322,6 +330,15 @@ def generate_extra_demo_batch(
         while db.scalar(select(User.id).where(User.phone == phone)) is not None:
             phone = f"+9180{rng.randint(20000000, 99999999)}"
 
+        # Place banks outside 7 km (~9-12 km away) by default so user can test 7km bank miss -> 5km donor fallback,
+        # unless include_nearby_bank=True
+        if include_nearby_bank:
+            bank_dlat = rng.uniform(-0.025, 0.025)
+            bank_dlon = rng.uniform(-0.025, 0.025)
+        else:
+            bank_dlat = rng.choice([-1, 1]) * rng.uniform(0.085, 0.11)
+            bank_dlon = rng.choice([-1, 1]) * rng.uniform(0.05, 0.08)
+
         h_user = User(
             name=clinic_title,
             email=f"clinic.{token}@bloodmatch.org",
@@ -336,8 +353,8 @@ def generate_extra_demo_batch(
             Hospital(
                 user_id=h_user.id,
                 name=clinic_title,
-                latitude=round(_BASE_LAT + rng.uniform(-0.035, 0.035), 6),
-                longitude=round(_BASE_LON + rng.uniform(-0.035, 0.035), 6),
+                latitude=round(anchor_lat + bank_dlat, 6),
+                longitude=round(anchor_lon + bank_dlon, 6),
                 verified=True,
             )
         )
@@ -361,7 +378,7 @@ def generate_extra_demo_batch(
         "seeded": True,
         "donors_added": added_donors,
         "requests_added": added_requests,
-        "message": f"Added {added_donors} new demo donors and {added_requests} new urgent blood requests!",
+        "message": f"Added {added_donors} new demo donors (<5 km) and {added_requests} urgent blood requests!",
         "demo_hospital_email": DEMO_HOSPITAL_EMAIL,
         "demo_donor_email": DEMO_DONOR_EMAIL,
         "demo_password": DEMO_PASSWORD,
