@@ -2,14 +2,8 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Redoin — Emergency Blood Donor Finder &amp; Voluntary Donation Platform</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Poppins:wght@600;700;800&amp;display=swap"
-    rel="stylesheet"
-  />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Redobin — Emergency Blood &amp; Donor Network</title>
   <link
     rel="stylesheet"
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -19,1137 +13,424 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- Full-Viewport Liquid Blood-Wave Theme Sweep Overlay -->
-  <div id="blood-wave-sweep" class="blood-wave-sweep" aria-hidden="true">
-    <div class="blood-wave-curtain">
-      <div class="blood-wave-curtain-body"></div>
-      <svg class="blood-wave-curtain-edge" viewBox="0 0 90 400" preserveAspectRatio="none">
-        <path d="M0,0 L42,0 C88,65 8,135 58,200 C95,265 12,335 48,400 L0,400 Z"></path>
-      </svg>
-    </div>
-  </div>
-
   <!-- Custom Long-Drag Pull-to-Refresh Pill -->
   <div id="ptr-indicator" class="ptr-indicator">Pull further down to refresh...</div>
 
-  <!-- ==================== SLIDE-OUT MOBILE MENU & SETTINGS DRAWER ==================== -->
+  <!-- Left Slide-Out Settings Backdrop & Drawer -->
   <div id="drawer-backdrop" class="drawer-backdrop"></div>
-  <aside id="settings-drawer" class="side-drawer" aria-label="Navigation and Settings">
-    <div class="drawer-head">
-      <div class="brand-link">
-        <span class="brand-logo">
-          <svg class="svg-icon sm" viewBox="0 0 24 24">
-            <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
-          </svg>
-        </span>
-        <span class="brand-name">Redoin</span>
-      </div>
-      <button id="btn-close-drawer" type="button" class="icon-btn" aria-label="Close Menu">
-        <svg class="svg-icon" viewBox="0 0 24 24">
-          <line x1="18" y1="6" x2="6" y2="18"></line>
-          <line x1="6" y1="6" x2="18" y2="18"></line>
-        </svg>
-      </button>
+  <aside id="settings-drawer" class="settings-drawer" aria-label="Settings Menu">
+    <div class="drawer-header">
+      <h3>Redobin Settings</h3>
+      <button id="btn-close-drawer" type="button" class="icon-btn" aria-label="Close Settings">✕</button>
     </div>
 
-    <div class="drawer-body">
-      <div class="drawer-theme-box">
-        <strong style="font-size:0.82rem;">Theme</strong>
-        <button
-          id="drawer-theme-toggle"
-          type="button"
-          class="blood-theme-switch compact"
-          title="Drag left or right (or tap) to switch theme"
-          aria-label="Drag or tap to switch theme"
-        >
-          <canvas class="blood-physics-canvas"></canvas>
-          <span class="blood-switch-gloss"></span>
-        </button>
-      </div>
-
-      <div class="drawer-section-label">Navigation</div>
-      <button type="button" class="drawer-item" data-nav="home">
-        <span class="drawer-item-left">
-          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
-          <span>Home Dashboard</span>
-        </span>
-      </button>
-      <button type="button" class="drawer-item" data-nav="request-blood">
-        <span class="drawer-item-left">
-          <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="16"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg>
-          <span>Request Blood</span>
-        </span>
-      </button>
-      <button type="button" class="drawer-item" data-nav="find-donors">
-        <span class="drawer-item-left">
-          <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-          <span>Find Donors &amp; Map</span>
-        </span>
-      </button>
-      <button type="button" class="drawer-item" data-nav="donate-blood">
-        <span class="drawer-item-left">
-          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
-          <span>Donate Blood &amp; Donor Hub</span>
-        </span>
-      </button>
-      <button type="button" class="drawer-item" data-nav="about">
-        <span class="drawer-item-left">
-          <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-          <span>About Us &amp; Mission</span>
-        </span>
-      </button>
-      <button type="button" class="drawer-item auth-only hidden" data-nav="profile">
-        <span class="drawer-item-left">
-          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-          <span>My Profile</span>
-        </span>
+    <div class="drawer-list">
+      <button id="drawer-theme-toggle" type="button" class="drawer-item">
+        <span>🌓 Theme Mode</span>
+        <span id="theme-status-label" class="theme-pill">Light</span>
       </button>
 
-      <div class="drawer-section-label">Tools &amp; Support</div>
-      <button id="drawer-seed-demo" type="button" class="drawer-item">
-        <span class="drawer-item-left">
-          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M10 2v7.31l-4.89 8.15A2 2 0 0 0 6.83 20.5h10.34a2 2 0 0 0 1.72-3.04L14 9.31V2"></path><line x1="8.5" y1="2" x2="15.5" y2="2"></line></svg>
-          <span>Load Demo Donors Near Me</span>
-        </span>
+      <button id="drawer-open-demo" type="button" class="drawer-item">
+        <span>🧪 Generate Fake Demo Data</span>
+        <span>›</span>
       </button>
+
       <button id="drawer-open-issues" type="button" class="drawer-item">
-        <span class="drawer-item-left">
-          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
-          <span>Report an Issue</span>
-        </span>
+        <span>💬 Issues &amp; Feedback</span>
+        <span>›</span>
       </button>
+
       <button id="drawer-open-privacy" type="button" class="drawer-item">
-        <span class="drawer-item-left">
-          <svg class="svg-icon" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-          <span>Privacy Policy</span>
-        </span>
+        <span>🔒 Privacy Policy</span>
+        <span>›</span>
       </button>
+
       <button id="drawer-open-terms" type="button" class="drawer-item">
-        <span class="drawer-item-left">
-          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
-          <span>Terms &amp; Conditions</span>
-        </span>
+        <span>📄 Terms &amp; Conditions</span>
+        <span>›</span>
       </button>
 
       <div style="flex:1;"></div>
-      <button id="drawer-logout-btn" type="button" class="drawer-item danger auth-only hidden">
-        <span class="drawer-item-left">
-          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
-          <span>Log Out</span>
-        </span>
+
+      <button id="drawer-logout" type="button" class="drawer-item danger hidden">
+        <span>🚪 Log Out</span>
+        <span>›</span>
       </button>
     </div>
   </aside>
 
-  <!-- ==================== MODERN NAVIGATION BAR (SECTION 18) ==================== -->
-  <header class="navbar">
-    <div class="navbar-inner">
-      <div class="nav-left">
-        <button id="btn-open-drawer" type="button" class="icon-btn" aria-label="Open Menu and Settings">
-          <svg class="svg-icon" viewBox="0 0 24 24">
-            <line x1="3" y1="6" x2="21" y2="6"></line>
-            <line x1="3" y1="12" x2="21" y2="12"></line>
-            <line x1="3" y1="18" x2="21" y2="18"></line>
-          </svg>
-        </button>
+  <!-- Ultra-Slim 52px Mobile Top App Bar -->
+  <header class="appbar">
+    <div class="appbar-left">
+      <button id="btn-open-drawer" type="button" class="icon-btn" aria-label="Open Settings">⚙</button>
+      <button id="btn-nav-back" type="button" class="icon-btn hidden" aria-label="Go Back">←</button>
+    </div>
 
-        <a class="brand-link" id="nav-logo-home">
-          <span class="brand-logo">
-            <svg class="svg-icon sm" viewBox="0 0 24 24">
-              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
-            </svg>
-          </span>
-          <span class="brand-name">Redoin</span>
-        </a>
-      </div>
+    <div class="brand-center" id="brand-home-trigger">
+      <span class="brand-drop">R</span>
+      <span>Redobin</span>
+    </div>
 
-      <nav class="desktop-nav" aria-label="Main Navigation">
-        <button type="button" class="nav-link active" data-nav="home">Home</button>
-        <button type="button" class="nav-link" data-nav="request-blood">Request Blood</button>
-        <button type="button" class="nav-link" data-nav="donate-blood">Donate Blood</button>
-        <button type="button" class="nav-link" data-nav="find-donors">Find Donors</button>
-        <button type="button" class="nav-link" data-nav="about">About Us</button>
-        <button type="button" class="nav-link auth-only hidden" data-nav="profile">Profile</button>
-      </nav>
-
-      <div class="nav-right">
-        <!-- Draggable + Wave-Physics Colour Theme Switch -->
-        <button
-          id="header-theme-toggle"
-          type="button"
-          class="blood-theme-switch compact"
-          title="Drag left or right (or tap) to switch theme"
-          aria-label="Drag or tap to switch theme"
-        >
-          <canvas class="blood-physics-canvas"></canvas>
-          <span class="blood-switch-gloss"></span>
-        </button>
-
-        <!-- In-App Emergency Alerts Bell (Section 14) -->
-        <button id="btn-notifications" type="button" class="icon-btn auth-only hidden" aria-label="Notifications">
-          <svg class="svg-icon" viewBox="0 0 24 24">
-            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-          </svg>
-          <span id="notif-count-badge" class="notif-badge hidden">0</span>
-        </button>
-
-        <button id="nav-auth-btn" type="button" class="btn btn-primary btn-sm">Login</button>
-      </div>
+    <div class="appbar-right">
+      <span id="user-badge" class="avatar-pill hidden">User</span>
     </div>
   </header>
 
+  <!-- Elastic Pull-to-Refresh Wrapper -->
   <div id="pull-shell" class="pull-shell">
-    <main class="main-container">
+    <main class="screen-wrap">
 
-      <!-- ==================== VIEW 0: LOCATION REFUSED GATE ==================== -->
-      <section id="view-location-exit" class="card hidden" style="max-width:520px;margin:2rem auto;text-align:center;">
-        <div style="color:var(--primary);margin-bottom:0.65rem;">
-          <svg class="svg-icon lg" viewBox="0 0 24 24">
-            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
-            <circle cx="12" cy="10" r="3"></circle>
-          </svg>
-        </div>
-        <h2>Location Permission Required</h2>
-        <p class="section-sub" style="margin:0.55rem 0 1.25rem;">
-          Location access was declined. Redoin requires location consent to identify compatible donors within a 5 km emergency radius safely.
+      <!-- ==================== SCREEN 0: LOCATION REFUSED EXIT GATE ==================== -->
+      <section id="screen-location-exit" class="card hidden" style="text-align:center;padding:2rem 1.3rem;">
+        <div style="font-size:2.4rem;margin-bottom:0.5rem;">📍</div>
+        <h2 style="color:var(--red);">Location Access Required</h2>
+        <p class="subtext" style="margin-top:0.5rem;">
+          You declined location permission. Redobin requires live location access at login to find blood banks within 7 km, donors within 5 km, and share coordinates when a donation is accepted.
         </p>
-        <button id="btn-retry-location" type="button" class="btn btn-primary btn-block">
-          Grant Location Permission &amp; Continue
+        <p class="subtext">Your session has been exited for safety.</p>
+        <button id="btn-retry-location" type="button" class="btn btn-red btn-block">
+          Enable Location &amp; Return to Sign In
         </button>
       </section>
 
-      <!-- ==================== VIEW 1: AUTHENTICATION (LOGIN / SIGN UP / FORGOT PASSWORD) ==================== -->
-      <section id="view-auth" class="grid-2 hidden" style="align-items:start;">
-        <div class="card" style="background:linear-gradient(145deg, var(--surface) 0%, var(--accent) 100%);border-color:var(--accent-border);">
-          <span class="tagline-pill">5 km Emergency Blood Connection</span>
-          <h1 style="font-size:clamp(1.6rem, 3vw, 2.2rem);">Your Blood Can Be Someone’s Second Chance at Life.</h1>
-          <p class="section-sub" style="margin-bottom:1.35rem;">
-            Connect patients and families facing urgent transfusion needs with willing, compatible blood donors within a 5 km radius—fast, private, and medically responsible.
-          </p>
-
-          <!-- Clean Healthcare SVG Illustration -->
-          <svg viewBox="0 0 360 135" style="width:100%;max-width:360px;display:block;margin:0 auto 1.2rem;" aria-hidden="true">
-            <rect x="8" y="14" width="344" height="106" rx="18" fill="var(--surface)" stroke="var(--accent-border)" stroke-width="1.5"></rect>
-            <circle cx="68" cy="67" r="30" fill="#FCE8E8"></circle>
-            <path d="M68 46 C68 46 84 62 84 73 A16 16 0 1 1 52 73 C52 62 68 46 68 46 Z" fill="#C62828"></path>
-            <path d="M118 67 L225 67" stroke="#C62828" stroke-width="2.5" stroke-dasharray="6 5"></path>
-            <polyline points="145,67 154,50 164,84 174,58 183,67" fill="none" stroke="#C62828" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"></path>
-            <circle cx="284" cy="67" r="30" fill="#E8F5E9"></circle>
-            <path d="M272 67 L296 67 M284 55 L284 79" stroke="#2E7D32" stroke-width="4" stroke-linecap="round"></path>
-          </svg>
-
-          <div class="grid-2" style="gap:0.75rem;">
-            <div style="background:var(--surface);padding:0.85rem;border-radius:var(--radius-md);border:1px solid var(--border);">
-              <strong style="display:block;font-size:0.86rem;">5 km Fast Matching</strong>
-              <span style="font-size:0.78rem;color:var(--text-muted);">Expandable to 10 km &amp; 20 km with approximate distance.</span>
-            </div>
-            <div style="background:var(--surface);padding:0.85rem;border-radius:var(--radius-md);border:1px solid var(--border);">
-              <strong style="display:block;font-size:0.86rem;">Consent &amp; Privacy</strong>
-              <span style="font-size:0.78rem;color:var(--text-muted);">Argon2id security; private home addresses are never exposed.</span>
-            </div>
-          </div>
+      <!-- ==================== SCREEN 1: SIGN IN / CREATE ACCOUNT ==================== -->
+      <section id="screen-auth" class="card">
+        <div style="text-align:center;margin-bottom:1.1rem;">
+          <div class="brand-drop" style="width:44px;height:44px;font-size:1.15rem;margin:0 auto 0.55rem;border-radius:13px;">R</div>
+          <h1>Welcome to Redobin</h1>
+          <p class="subtext" style="margin-bottom:0;">Sign in once — we'll remember you on this device.</p>
         </div>
 
-        <div class="card">
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.3rem;background:var(--surface-2);padding:0.28rem;border-radius:var(--radius-md);margin-bottom:1.2rem;">
-            <button type="button" class="nav-link active" id="auth-switch-login">Login</button>
-            <button type="button" class="nav-link" id="auth-switch-signup">Sign Up</button>
-            <button type="button" class="nav-link" id="auth-switch-forgot">Forgot</button>
-          </div>
-
-          <!-- Login Form -->
-          <form id="form-login">
-            <div class="form-group">
-              <label for="login-email">Email Address</label>
-              <input id="login-email" type="email" required placeholder="you@example.com" autocomplete="email" />
-            </div>
-            <div class="form-group">
-              <label for="login-password">Password</label>
-              <input id="login-password" type="password" required placeholder="Enter your password" autocomplete="current-password" />
-            </div>
-            <label class="checkbox-row">
-              <input id="login-remember" type="checkbox" checked />
-              <span>Keep my session &amp; local cache saved on this laptop (24+ hours after closing) and allow 5 km matching.</span>
-            </label>
-            <button id="btn-login-submit" type="submit" class="btn btn-primary btn-block">Sign In to Redoin</button>
-          </form>
-
-          <!-- Sign-Up Form (Saved once at registration: Name, +91 Mobile, Age, Male/Female Gender, Blood Group, City) -->
-          <form id="form-signup" class="hidden">
-            <div class="form-row">
-              <div class="form-group">
-                <label for="su-name">Full Name *</label>
-                <input id="su-name" type="text" required minlength="2" placeholder="Aarav Sharma" />
-              </div>
-              <div class="form-group">
-                <label for="su-email">Email Address *</label>
-                <input id="su-email" type="email" required placeholder="aarav@example.com" />
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label for="su-phone">Indian Mobile Number (+91 Fixed) *</label>
-                <div class="phone-india-group">
-                  <span class="phone-prefix-91">+91</span>
-                  <input id="su-phone" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required placeholder="9876543210" />
-                </div>
-              </div>
-              <div class="form-group">
-                <label for="su-city">City *</label>
-                <input id="su-city" type="text" required placeholder="e.g. Bengaluru" />
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label for="su-blood">Blood Group *</label>
-                <select id="su-blood" required>
-                  <option value="O+">O+</option>
-                  <option value="O-">O-</option>
-                  <option value="A+">A+</option>
-                  <option value="A-">A-</option>
-                  <option value="B+">B+</option>
-                  <option value="B-">B-</option>
-                  <option value="AB+">AB+</option>
-                  <option value="AB-">AB-</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label>Age *</label>
-                <input id="su-age" type="hidden" value="24" />
-                <div class="count-stepper" role="group" aria-label="User Age">
-                  <button id="su-age-dec" type="button" class="stepper-btn" aria-label="Decrease Age">-</button>
-                  <div class="stepper-value-wrap">
-                    <span id="su-age-display" class="stepper-number">24</span>
-                    <span class="stepper-unit">yrs</span>
-                  </div>
-                  <button id="su-age-inc" type="button" class="stepper-btn" aria-label="Increase Age">+</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label>Gender (Required) *</label>
-              <div class="gender-binary-group">
-                <label class="gender-radio-label">
-                  <input type="radio" name="su-gender-radio" value="male" checked required />
-                  <span>Male</span>
-                </label>
-                <label class="gender-radio-label">
-                  <input type="radio" name="su-gender-radio" value="female" required />
-                  <span>Female</span>
-                </label>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label for="su-password">Password *</label>
-                <input id="su-password" type="password" required minlength="10" placeholder="Min 10 chars (Aa1!)" />
-              </div>
-              <div class="form-group">
-                <label for="su-confirm">Confirm Password *</label>
-                <input id="su-confirm" type="password" required minlength="10" placeholder="Repeat password" />
-              </div>
-            </div>
-
-            <label class="checkbox-row">
-              <input id="su-loc-consent" type="checkbox" checked required />
-              <span>I consent to share approximate browser location to match blood emergencies within 5 km.</span>
-            </label>
-
-            <button id="btn-signup-submit" type="submit" class="btn btn-primary btn-block">Create Account</button>
-          </form>
-
-          <!-- Forgot / Reset Password Form -->
-          <div id="box-forgot" class="hidden">
-            <form id="form-forgot-request">
-              <div class="form-group">
-                <label for="fp-email">Registered Email Address</label>
-                <input id="fp-email" type="email" required placeholder="you@example.com" />
-              </div>
-              <button type="submit" class="btn btn-accent btn-block">Generate Password Reset Token</button>
-            </form>
-
-            <form id="form-forgot-reset" class="hidden" style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border);">
-              <div class="medical-notice" id="fp-token-notice"></div>
-              <div class="form-group">
-                <label for="fp-token">Reset Verification Token</label>
-                <input id="fp-token" type="text" required />
-              </div>
-              <div class="form-row">
-                <div class="form-group">
-                  <label for="fp-new-pw">New Password (10+ chars, Aa1!)</label>
-                  <input id="fp-new-pw" type="password" required minlength="10" />
-                </div>
-                <div class="form-group">
-                  <label for="fp-confirm-pw">Confirm Password</label>
-                  <input id="fp-confirm-pw" type="password" required minlength="10" />
-                </div>
-              </div>
-              <button type="submit" class="btn btn-primary btn-block">Update Password</button>
-            </form>
-          </div>
-
-          <!-- Blood-Sack Refill Authentication Loading Meter (Zero Emojis) -->
-          <div id="auth-blood-sack-loader" class="blood-sack-loader hidden" aria-live="polite">
-            <div class="blood-sack-stage">
-              <svg class="blood-sack-svg" viewBox="0 0 110 150" aria-hidden="true">
-                <defs>
-                  <clipPath id="blood-sack-clip">
-                    <rect x="20" y="28" width="70" height="98" rx="18"></rect>
-                  </clipPath>
-                  <linearGradient id="sack-blood-grad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#EF5350"></stop>
-                    <stop offset="100%" stop-color="#9A1118"></stop>
-                  </linearGradient>
-                </defs>
-                <!-- Top Hanger Loop & Medical Ports -->
-                <path d="M46 14 A9 9 0 0 1 64 14" fill="none" stroke="var(--primary)" stroke-width="3"></path>
-                <rect x="34" y="18" width="8" height="12" rx="2" fill="var(--border-strong)"></rect>
-                <rect x="68" y="18" width="8" height="12" rx="2" fill="var(--border-strong)"></rect>
-                <!-- Blood Sack Empty Chamber -->
-                <rect x="20" y="28" width="70" height="98" rx="18" fill="#FFF2F4" stroke="var(--primary)" stroke-width="2.6"></rect>
-                <!-- Rising Liquid Blood Inside Sack -->
-                <g clip-path="url(#blood-sack-clip)">
-                  <path id="sack-liquid-wave" d="M15,126 L100,126 L100,132 L15,132 Z" fill="url(#sack-blood-grad)"></path>
-                </g>
-                <!-- Volume Scale Graduation Marks -->
-                <line x1="74" y1="52" x2="84" y2="52" stroke="var(--primary)" stroke-width="1.6" opacity="0.65"></line>
-                <line x1="70" y1="77" x2="84" y2="77" stroke="var(--primary)" stroke-width="1.6" opacity="0.65"></line>
-                <line x1="74" y1="102" x2="84" y2="102" stroke="var(--primary)" stroke-width="1.6" opacity="0.65"></line>
-                <!-- Bottom IV Outlet Tube -->
-                <rect x="51" y="126" width="8" height="16" rx="3" fill="var(--primary)"></rect>
-              </svg>
-              <div class="sack-readout">
-                <div id="sack-pct-text" class="sack-pct-num">0%</div>
-                <div id="sack-eta-text" class="sack-eta-label">Refilling blood sack...</div>
-              </div>
-            </div>
-            <div class="sack-progress-track">
-              <div id="sack-progress-fill" class="sack-progress-fill"></div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== VIEW 2: MAIN DASHBOARD (SECTION 4) ==================== -->
-      <section id="view-home" class="hidden">
-        <div class="welcome-banner">
-          <div>
-            <span class="tagline-pill">Your Blood Can Be Someone’s Second Chance at Life.</span>
-            <h1 id="dashboard-welcome-heading" style="margin-bottom:0.25rem;">Welcome back!</h1>
-            <p class="section-sub">Fast 5 km emergency donor connection &amp; voluntary community blood network.</p>
-          </div>
-          <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
-            <button type="button" class="btn btn-outline btn-sm" data-nav="find-donors">Live Donor Map</button>
-            <button type="button" class="btn btn-accent btn-sm" id="btn-home-my-requests">Track My Requests</button>
-          </div>
+        <div class="seg-tabs">
+          <button id="auth-tab-signin" type="button" class="seg-btn active">Sign In</button>
+          <button id="auth-tab-signup" type="button" class="seg-btn">Create Account</button>
         </div>
 
-        <!-- Active Live Location Session Banner (Redoin Coordination) -->
-        <div id="home-live-sharing-banner" class="card hidden" style="margin-bottom:1.35rem;border-color:var(--success-border);background:var(--success-soft);"></div>
-
-        <!-- TWO PROMINENT MAIN CARDS (SECTION 4) -->
-        <div class="grid-2" style="margin-bottom:1.5rem;">
-          <!-- CARD 1: EMERGENCY BLOOD NEEDED -->
-          <div class="action-hero-card action-card-emergency">
-            <div>
-              <div class="hero-icon-circle">
-                <svg class="svg-icon lg" viewBox="0 0 24 24">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <line x1="12" y1="8" x2="12" y2="16"></line>
-                  <line x1="8" y1="12" x2="16" y2="12"></line>
-                </svg>
-              </div>
-              <h2 style="color:#FFFFFF;">Emergency Blood Needed</h2>
-              <p style="margin:0;opacity:0.93;font-size:0.94rem;">Need blood urgently? Find nearby donors.</p>
-            </div>
-            <div>
-              <button type="button" class="btn" style="background:#FFFFFF;color:#C62828;font-weight:800;" data-nav="request-blood">
-                Request Blood
-              </button>
-            </div>
-          </div>
-
-          <!-- CARD 2: DONATE YOUR BLOOD -->
-          <div class="action-hero-card action-card-donate">
-            <div>
-              <div class="hero-icon-circle">
-                <svg class="svg-icon lg" viewBox="0 0 24 24">
-                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
-                </svg>
-              </div>
-              <h2>Donate Your Blood</h2>
-              <p class="section-sub">Become a donor and help save lives.</p>
-            </div>
-            <div>
-              <button type="button" class="btn btn-success" data-nav="donate-blood">
-                Become a Donor
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- REAL DATABASE STATISTICS ONLY (SECTION 4) -->
-        <div class="grid-4" style="margin-bottom:2rem;">
-          <div class="stat-card">
-            <div class="stat-label">Active Emergency Requests</div>
-            <div id="stat-active-requests" class="stat-number red">0</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Nearby Donor Availability (5 km)</div>
-            <div id="stat-nearby-donors" class="stat-number green">0</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Total Registered Donors</div>
-            <div id="stat-total-donors" class="stat-number">0</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Successfully Fulfilled Requests</div>
-            <div id="stat-fulfilled-requests" class="stat-number green">0</div>
-          </div>
-        </div>
-
-        <!-- EMERGENCY USE ONLY & POST-TRANSFER DOCTOR WARNING + SMALL EMERGENCY DONATION GUIDE -->
-        <div class="emergency-warning-banner">
-          <div style="display:flex;align-items:flex-start;gap:0.75rem;margin-bottom:0.85rem;">
-            <svg class="svg-icon lg" style="color:var(--primary);margin-top:2px;" viewBox="0 0 24 24">
-              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-              <line x1="12" y1="9" x2="12" y2="13"></line>
-              <line x1="12" y1="17" x2="12.01" y2="17"></line>
-            </svg>
-            <div>
-              <h3 style="margin:0 0 0.25rem;color:var(--primary);">EMERGENCY USE ONLY — MANDATORY DOCTOR VISIT AFTER BLOOD TRANSFER</h3>
-              <p style="margin:0;font-size:0.88rem;line-height:1.5;">
-                <strong>Strict Warning:</strong> Redoin must be used <strong>strictly for genuine medical emergencies</strong>. Immediately after blood is transferred or transfused, the recipient (and the donor if feeling lightheaded) <strong>must visit and be examined by a qualified doctor</strong> to verify post-transfusion vitals, crossmatch recovery, and clinical safety.
-              </p>
-            </div>
-          </div>
-
-          <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:0.95rem 1.1rem;">
-            <h4 style="margin:0 0 0.45rem;font-size:0.94rem;">Quick Guide: How to Donate Blood Safely in an Emergency</h4>
-            <div class="grid-4" style="gap:0.65rem;font-size:0.81rem;color:var(--text-muted);">
-              <div><strong>1. Verify Need:</strong> Confirm required blood group, pack count, and hospital ward readiness before departing.</div>
-              <div><strong>2. Hydrate &amp; Eat:</strong> Drink 500 ml of water, eat a light non-oily meal, and carry a valid government ID.</div>
-              <div><strong>3. Hospital Screening:</strong> Complete mandatory hemoglobin, BP, grouping, and lab crossmatch checks at the blood bank.</div>
-              <div><strong>4. Rest &amp; Follow Up:</strong> Rest 15 minutes after donating; ensure the patient sees a doctor immediately post-transfer.</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- ACTIVE EMERGENCY REQUESTS FEED -->
-        <div style="margin-bottom:2.2rem;">
-          <div class="section-header on-bg-heading">
-            <div>
-              <h2>Active Emergency Requests</h2>
-              <p class="section-sub">Live transfusion requests submitted on Redoin.</p>
-            </div>
-            <button type="button" class="btn btn-outline btn-sm" data-nav="request-blood">New Request</button>
-          </div>
-          <div id="dashboard-active-requests" class="grid-2"></div>
-        </div>
-
-        <!-- HOW IT WORKS (SECTION 15) -->
-        <div class="card" style="margin-bottom:2.2rem;">
-          <div class="section-header">
-            <div>
-              <h2>How It Works</h2>
-              <p class="section-sub">Three simple, fast steps for families in need and voluntary blood donors.</p>
-            </div>
-          </div>
-          <div class="grid-2">
-            <div style="background:var(--accent);padding:1.25rem;border-radius:var(--radius-lg);border:1px solid var(--accent-border);">
-              <h3 style="color:var(--primary);font-size:1rem;">For People Needing Blood</h3>
-              <ol style="margin:0.65rem 0 0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.55rem;font-size:0.9rem;">
-                <li><strong>Submit an emergency blood request</strong> with patient &amp; hospital details.</li>
-                <li><strong>Find compatible potential donors nearby</strong> within 5 km (expandable to 10–20 km).</li>
-                <li><strong>Contact donors via WhatsApp</strong> and coordinate screening with the hospital.</li>
-              </ol>
-            </div>
-            <div style="background:var(--success-soft);padding:1.25rem;border-radius:var(--radius-lg);border:1px solid var(--success-border);">
-              <h3 style="color:var(--success);font-size:1rem;">For Voluntary Blood Donors</h3>
-              <ol style="margin:0.65rem 0 0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.55rem;font-size:0.9rem;">
-                <li><strong>Register as a blood donor</strong> with your blood group and approximate locality.</li>
-                <li><strong>Set your availability</strong> and contact consent anytime from your dashboard.</li>
-                <li><strong>Respond to nearby emergency requests</strong> and donate at the verified hospital.</li>
-              </ol>
-            </div>
-          </div>
-        </div>
-
-        <!-- BLOOD GROUP COMPATIBILITY CHART (SECTION 12) -->
-        <div class="card" style="margin-bottom:2.2rem;">
-          <div class="section-header">
-            <div>
-              <h2>Educational Blood Group Compatibility Guide</h2>
-              <p class="section-sub">Standard ABO and Rh red-blood-cell reference across all eight blood groups.</p>
-            </div>
-          </div>
-          <div class="medical-notice">
-            <strong>Clinical Safety Notice:</strong> This chart is for preliminary educational guidance only. Actual transfusion decisions require hospital laboratory crossmatching, antibody screening, and clinical assessment by qualified medical professionals.
-          </div>
-          <div class="compat-table-wrap">
-            <table class="compat-table">
-              <thead>
-                <tr>
-                  <th>Blood Group</th>
-                  <th>Can Receive Red Cells From</th>
-                  <th>Can Donate Red Cells To</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><td><span class="blood-badge">A+</span></td><td>A+, A-, O+, O-</td><td>A+, AB+</td></tr>
-                <tr><td><span class="blood-badge">A-</span></td><td>A-, O-</td><td>A+, A-, AB+, AB-</td></tr>
-                <tr><td><span class="blood-badge">B+</span></td><td>B+, B-, O+, O-</td><td>B+, AB+</td></tr>
-                <tr><td><span class="blood-badge">B-</span></td><td>B-, O-</td><td>B+, B-, AB+, AB-</td></tr>
-                <tr><td><span class="blood-badge">AB+</span></td><td>All 8 groups (A+, A-, B+, B-, AB+, AB-, O+, O-)</td><td>AB+</td></tr>
-                <tr><td><span class="blood-badge">AB-</span></td><td>AB-, A-, B-, O-</td><td>AB+, AB-</td></tr>
-                <tr><td><span class="blood-badge">O+</span></td><td>O+, O-</td><td>O+, A+, B+, AB+</td></tr>
-                <tr><td><span class="blood-badge">O-</span></td><td>O-</td><td>All 8 groups (Universal Red-Cell Donor)</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- OUR MISSION PREVIEW + FAQ (SECTIONS 16 & 17) -->
-        <div class="grid-2">
-          <div class="card" style="background:linear-gradient(145deg, var(--surface) 0%, var(--accent) 100%);border-color:var(--accent-border);">
-            <h2>Our Mission</h2>
-            <p style="font-size:0.95rem;color:var(--text-muted);">
-              “Our mission is to create a connected community where finding a potential blood donor becomes faster, simpler, and more accessible. We believe that technology can help bring people together when every minute matters.”
-            </p>
-            <button type="button" class="btn btn-accent btn-sm" data-nav="about">Read Full Story &amp; Design Thinking</button>
-          </div>
-
-          <div>
-            <h2 class="on-bg-heading" style="margin-bottom:0.8rem;">Frequently Asked Questions</h2>
-            <details class="faq-item">
-              <summary><span>How does the platform work?</span><span>+</span></summary>
-              <div class="faq-body">Requesters post verified hospital blood needs, and Redoin matches consenting, compatible donors within a 5–20 km radius for direct coordination.</div>
-            </details>
-            <details class="faq-item">
-              <summary><span>Is registration free?</span><span>+</span></summary>
-              <div class="faq-body">Yes. Registration and donor connection on Redoin are 100% free. Blood donation is strictly voluntary and unpaid.</div>
-            </details>
-            <details class="faq-item">
-              <summary><span>How can I request blood?</span><span>+</span></summary>
-              <div class="faq-body">Click “Request Blood”, complete the 10-point patient &amp; hospital form, and click “Search Blood Donors” to contact nearby compatible donors.</div>
-            </details>
-            <details class="faq-item">
-              <summary><span>How are nearby donors identified?</span><span>+</span></summary>
-              <div class="faq-body">Using Haversine great-circle distance around the selected hospital location, filtered by ABO/Rh group, availability, and donation cooldown intervals.</div>
-            </details>
-            <details class="faq-item">
-              <summary><span>Can I donate if I have donated recently?</span><span>+</span></summary>
-              <div class="faq-body">Whole-blood donors must wait at least 90 days (male) or 120 days (female) between donations, subject to hospital physician clearance.</div>
-            </details>
-            <details class="faq-item">
-              <summary><span>Is my location information safe?</span><span>+</span></summary>
-              <div class="faq-body">Yes. Exact donor home addresses and raw phone numbers are never shown publicly; map pins use approximate neighborhood offsets.</div>
-            </details>
-            <details class="faq-item">
-              <summary><span>How do I contact a donor?</span><span>+</span></summary>
-              <div class="faq-body">Click the WhatsApp button on an available consenting donor card to open official WhatsApp click-to-chat with a pre-filled emergency message.</div>
-            </details>
-            <details class="faq-item">
-              <summary><span>Does finding a donor guarantee blood availability?</span><span>+</span></summary>
-              <div class="faq-body">No. Donors are volunteers and must pass physical examination, hemoglobin checks, infectious-disease testing, and crossmatching at the hospital.</div>
-            </details>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== VIEW 3: REQUEST BLOOD & TRACKING (AUTO-SUGGESTED HOSPITAL & SAVED LOGIN DATA) ==================== -->
-      <section id="view-request-blood" class="hidden">
-        <div class="grid-2" style="align-items:start;">
-          <div class="card">
-            <h2>Instant Emergency Blood Request</h2>
-            <p class="section-sub" style="margin-bottom:0.75rem;">
-              Your profile details from login are already saved. Choose how many packs you need—Redoin suggests the nearest facility and builds your summary automatically.
-            </p>
-            <div class="medical-notice" style="margin-top:0;">
-              <strong>Emergency Use Only:</strong> Use strictly for urgent medical emergencies. After blood is transferred, the patient must visit a doctor immediately for post-transfusion monitoring.
-            </div>
-
-            <!-- Saved User Details Strip (Never Asked Again) -->
-            <div id="er-saved-profile-strip" class="saved-user-strip"></div>
-
-            <!-- Auto-Suggested Nearest Hospital / Blood Bank -->
-            <div id="er-suggested-hosp-box" class="suggested-hosp-banner">
-              <div>
-                <span class="pill pill-verified" style="margin-bottom:0.3rem;">Auto-Suggested Nearest Facility</span>
-                <h4 id="er-suggested-hosp-name" style="margin:0.15rem 0;">Locating nearest hospital...</h4>
-                <span id="er-suggested-hosp-meta" style="font-size:0.8rem;color:var(--text-muted);">Using your location</span>
-              </div>
-              <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-                <button id="btn-er-cycle-hosp" type="button" class="btn btn-outline btn-sm">Next Suggestion</button>
-                <button id="btn-er-detect-gps" type="button" class="btn btn-outline btn-sm">Refresh GPS</button>
-              </div>
-            </div>
-
-            <form id="form-emergency-detailed">
-              <div class="form-group">
-                <label>Packs of Blood Needed</label>
-                <input id="er-units" type="hidden" value="2" />
-                <div class="count-stepper" role="group" aria-label="Packs of Blood Needed">
-                  <button id="er-packs-dec" type="button" class="stepper-btn" aria-label="Decrease Packs">-</button>
-                  <div class="stepper-value-wrap">
-                    <span id="er-packs-display" class="stepper-number">2</span>
-                    <span class="stepper-unit">pack(s)</span>
-                  </div>
-                  <button id="er-packs-inc" type="button" class="stepper-btn" aria-label="Increase Packs">+</button>
-                </div>
-              </div>
-
-              <div class="form-group">
-                <label>Auto-Generated Emergency Summary</label>
-                <div id="er-auto-description-preview" class="summary-pre" style="margin:0.25rem 0 0;"></div>
-              </div>
-
-              <div style="display:flex;gap:0.65rem;flex-wrap:wrap;margin-top:1rem;">
-                <button type="submit" class="btn btn-primary" style="flex:1;">Submit Emergency Request</button>
-                <button id="btn-quick-7km-bank-check" type="button" class="btn btn-outline">Check 7 km Blood Banks First</button>
-              </div>
-            </form>
-
-            <!-- 7km Bank Check Inline Result + Rotating Escalation Prompt -->
-            <div id="er-7km-bank-box" class="hidden" style="margin-top:1.15rem;padding-top:1rem;border-top:1px solid var(--border);">
-              <div id="er-7km-bank-list"></div>
-              <div style="text-align:center;margin-top:0.8rem;padding:0.95rem;border-radius:var(--radius-lg);background:var(--accent);border:1px solid var(--accent-border);">
-                <p id="rotating-question-text" style="font-weight:700;margin:0 0 0.6rem;">Couldn't find bank nearby ?</p>
-                <button id="btn-7km-jump-donors" type="button" class="btn btn-primary btn-sm">Search 5 km Donors Instead</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Confirmation Summary + Request Tracking Column -->
-          <div style="display:flex;flex-direction:column;gap:1.35rem;">
-            <div id="er-confirmation-card" class="card hidden" style="border-color:var(--primary);">
-              <span class="pill pill-verified" id="er-created-code">REQ-0000</span>
-              <h3 style="margin-top:0.45rem;">Emergency Request Submitted</h3>
-              <p id="er-confirmation-msg" class="section-sub"></p>
-              <pre id="er-summary-preview" class="summary-pre"></pre>
-              <button id="btn-after-submit-search-donors" type="button" class="btn btn-primary btn-block">
-                SEARCH BLOOD DONORS
-              </button>
-            </div>
-
-            <div class="card">
-              <div class="section-header">
-                <div>
-                  <h3>My Emergency Request Tracker</h3>
-                  <p class="section-sub">Track coordination stages, update progress, or cancel requests.</p>
-                </div>
-              </div>
-              <div id="my-requests-tracker-list"></div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== VIEW 4: FIND DONORS NEARBY + MAP + HOSPITALS (SECTIONS 6, 7, 11, 13) ==================== -->
-      <section id="view-find-donors" class="hidden">
-        <div class="card" style="margin-bottom:1.4rem;">
-          <div class="section-header">
-            <div>
-              <h2>Find Compatible Blood Donors Nearby</h2>
-              <p class="section-sub">Default 5 km emergency radius — expandable to 10 km or 20 km.</p>
-            </div>
-          </div>
-
-          <div class="form-row-3" style="align-items:end;">
-            <div class="form-group" style="margin-bottom:0;">
-              <label for="fd-blood-group">Required Blood Group</label>
-              <select id="fd-blood-group">
-                <option value="O+" selected>O+</option>
-                <option value="O-">O-</option>
-                <option value="A+">A+</option>
-                <option value="A-">A-</option>
-                <option value="B+">B+</option>
-                <option value="B-">B-</option>
-                <option value="AB+">AB+</option>
-                <option value="AB-">AB-</option>
-              </select>
-            </div>
-
-            <div class="form-group" style="margin-bottom:0;">
-              <label>Search Radius</label>
-              <div style="display:flex;gap:0.45rem;">
-                <button type="button" class="btn btn-primary btn-sm radius-pill" data-radius="5">5 km</button>
-                <button type="button" class="btn btn-outline btn-sm radius-pill" data-radius="10">10 km</button>
-                <button type="button" class="btn btn-outline btn-sm radius-pill" data-radius="20">20 km</button>
-              </div>
-            </div>
-
-            <div style="display:flex;gap:0.5rem;">
-              <button id="btn-fd-gps" type="button" class="btn btn-outline btn-block">Use My Location</button>
-              <button id="btn-fd-run" type="button" class="btn btn-primary btn-block">Search Donors</button>
-            </div>
-          </div>
-
-          <div class="medical-notice" style="margin-bottom:0;">
-            <strong>Emergency Use Only &amp; Clinical Disclaimer:</strong> Blood-group matching here is preliminary. Use strictly in genuine emergencies, confirm crossmatching at the hospital, and visit a doctor immediately after blood transfer.
-          </div>
-        </div>
-
-        <!-- Live Traffic-Aware Route ETA Countdown Banner -->
-        <div id="active-eta-timer-banner" class="card hidden" style="margin-bottom:1.25rem;border-color:var(--primary);background:var(--accent);"></div>
-
-        <div class="grid-2" style="align-items:start;margin-bottom:2rem;">
-          <div class="card">
-            <div class="section-header">
-              <div>
-                <h3>Live Donor &amp; Hospital Map</h3>
-                <p class="section-sub">Donor pins show approximate neighborhood locations to protect privacy.</p>
-              </div>
-            </div>
-            <div id="find-donors-map" class="map-canvas"></div>
-          </div>
-
-          <div>
-            <div class="section-header on-bg-heading">
-              <h3 id="fd-results-title">Matching Donors</h3>
-              <span id="fd-compat-label" class="pill pill-verified">Compatible: O-, O+</span>
-            </div>
-            <div id="fd-donor-cards" style="display:flex;flex-direction:column;gap:0.85rem;"></div>
-          </div>
-        </div>
-
-        <!-- NEARBY HOSPITALS & BLOOD BANKS (SECTION 13) -->
-        <div class="card">
-          <div class="section-header">
-            <div>
-              <h2>Nearby Hospitals &amp; Blood Banks</h2>
-              <p class="section-sub">Verified medical facilities with distance and navigation directions.</p>
-            </div>
-            <div style="display:flex;gap:0.5rem;min-width:260px;">
-              <input id="hosp-search-input" type="text" placeholder="Search hospital or area..." />
-              <button id="btn-hosp-search" type="button" class="btn btn-outline btn-sm">Search</button>
-            </div>
-          </div>
-          <div id="hospitals-directory-grid" class="grid-3"></div>
-        </div>
-      </section>
-
-      <!-- ==================== VIEW 5: DONATE BLOOD & DONOR DASHBOARD (SECTIONS 8 & 9) ==================== -->
-      <section id="view-donate-blood" class="hidden">
-        <div style="display:flex;gap:0.5rem;margin-bottom:1.3rem;flex-wrap:wrap;">
-          <button id="tab-donor-dashboard" type="button" class="btn btn-primary btn-sm">Donor Dashboard</button>
-          <button id="tab-donor-register" type="button" class="btn btn-outline btn-sm">Register / Edit Donor Profile</button>
-        </div>
-
-        <!-- DONOR DASHBOARD (SECTION 9) -->
-        <div id="subview-donor-dashboard">
-          <div id="donor-dash-unregistered" class="empty-box hidden">
-            <h3>You Have Not Registered as a Donor Yet</h3>
-            <p>Complete the Donor Registration form to activate your donor dashboard, receive nearby alerts, and earn verified donation badges.</p>
-            <button id="btn-jump-donor-reg" type="button" class="btn btn-success">Open Donor Registration Form</button>
-          </div>
-
-          <div id="donor-dash-content" class="hidden">
-            <div class="grid-3" style="margin-bottom:1.35rem;">
-              <div class="card">
-                <span class="blood-badge" id="dd-blood-group">O+</span>
-                <h3 id="dd-name" style="margin-top:0.5rem;">Donor</h3>
-                <p id="dd-meta" class="section-sub"></p>
-                <div style="margin-top:0.85rem;display:flex;gap:0.5rem;flex-wrap:wrap;">
-                  <button id="btn-dd-toggle-avail" type="button" class="btn btn-success btn-sm">Available</button>
-                  <button id="btn-dd-edit" type="button" class="btn btn-outline btn-sm">Edit Profile</button>
-                </div>
-              </div>
-
-              <div class="stat-card">
-                <div class="stat-label">Times Contacted</div>
-                <div id="dd-times-contacted" class="stat-number">0</div>
-                <span class="form-hint">Via consented WhatsApp coordination</span>
-              </div>
-
-              <div class="stat-card">
-                <div class="stat-label">Verified Donations</div>
-                <div id="dd-verified-count" class="stat-number green">0</div>
-                <span id="dd-elig-note" class="form-hint"></span>
-              </div>
-            </div>
-
-            <!-- ACHIEVEMENT BADGES (SECTION 9) -->
-            <div class="card" style="margin-bottom:1.35rem;">
-              <h3>Donor Achievement Badges</h3>
-              <p class="section-sub" style="margin-bottom:0.9rem;">Awarded strictly from hospital-verified donation records.</p>
-              <div id="dd-badges-grid" class="grid-4"></div>
-            </div>
-
-            <div class="grid-2">
-              <div class="card">
-                <h3>Nearby Compatible Emergency Requests</h3>
-                <div id="dd-nearby-requests" style="display:flex;flex-direction:column;gap:0.75rem;margin-top:0.75rem;"></div>
-              </div>
-              <div class="card">
-                <h3>Verified Donation History</h3>
-                <div id="dd-history-list" style="display:flex;flex-direction:column;gap:0.65rem;margin-top:0.75rem;"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- DONATE YOUR BLOOD FORM (USES SAVED LOGIN DETAILS AUTOMATICALLY) -->
-        <div id="subview-donor-register" class="card hidden" style="max-width:720px;">
-          <h2>Donate Your Blood — One-Tap Donor Activation</h2>
-          <p class="section-sub">Your saved login details (Name, Age, Gender, Blood Group, +91 Mobile) are used automatically—no need to enter them again.</p>
-
-          <div class="medical-notice">
-            <strong>Eligibility Reminder:</strong> Registering here indicates willingness to be contacted. Licensed hospital staff must assess your hemoglobin, blood pressure, medical history, and eligibility before any donation.
-          </div>
-
-          <div id="ds-saved-profile-strip" class="saved-user-strip"></div>
-
-          <form id="form-donor-section">
-            <div class="form-row">
-              <div class="form-group">
-                <label for="ds-last-don">Last Blood Donation Date (If Any)</label>
-                <input id="ds-last-don" type="date" />
-              </div>
-              <div class="form-group">
-                <label>Approximate Donor Location</label>
-                <button id="btn-ds-gps" type="button" class="btn btn-outline btn-block">Refresh Browser GPS</button>
-                <input id="ds-lat" type="hidden" value="12.9716" />
-                <input id="ds-lon" type="hidden" value="77.5946" />
-              </div>
-            </div>
-
-            <label class="checkbox-row">
-              <input id="ds-available" type="checkbox" checked />
-              <span>Active &amp; available for nearby emergency requests (uncheck to temporarily deactivate).</span>
-            </label>
-
-            <label class="checkbox-row">
-              <input id="ds-consent" type="checkbox" checked required />
-              <span>I consent to receive emergency alerts and allow requesters to contact me via WhatsApp (+91).</span>
-            </label>
-
-            <button type="submit" class="btn btn-success btn-block">ACTIVATE / SAVE DONOR PROFILE</button>
-          </form>
-        </div>
-      </section>
-
-      <!-- ==================== VIEW 6: ABOUT US & DESIGN THINKING (SECTIONS 16 & 21) ==================== -->
-      <section id="view-about" class="hidden">
-        <div class="card" style="margin-bottom:1.5rem;background:linear-gradient(135deg, var(--surface) 0%, var(--accent) 100%);border-color:var(--accent-border);">
-          <span class="tagline-pill">About Redoin</span>
-          <h1>Connecting Communities When Every Minute Matters</h1>
-          <p style="font-size:1rem;color:var(--text-muted);max-width:780px;">
-            “Our mission is to create a connected community where finding a potential blood donor becomes faster, simpler, and more accessible. We believe that technology can help bring people together when every minute matters.”
-          </p>
-        </div>
-
-        <div class="card" style="margin-bottom:1.5rem;text-align:center;padding:2rem 1.5rem;">
-          <h2 style="color:var(--primary);">BE SOMEONE’S LIFESAVER</h2>
-          <p style="max-width:680px;margin:0.5rem auto 1.25rem;color:var(--text-muted);">
-            During trauma surgeries, maternal emergencies, and critical care treatments, families often lose precious time calling outdated phone lists. One voluntary blood donation takes less than an hour—and can give a patient a second chance at life.
-          </p>
-          <button type="button" class="btn btn-primary" data-nav="donate-blood">Become a Voluntary Donor Today</button>
-        </div>
-
-        <!-- DESIGN THINKING 5-STAGE SHOWCASE (SECTION 21) -->
-        <div class="card">
-          <h2>Human-Centered Design Thinking Framework</h2>
-          <p class="section-sub" style="margin-bottom:1.2rem;">How Redoin was researched, architected, and validated around real emergency needs.</p>
-          <div class="grid-3">
-            <div class="stat-card">
-              <span class="pill pill-verified">1. Empathize</span>
-              <h4 style="margin-top:0.5rem;">Understanding Family Stress</h4>
-              <p class="section-sub" style="font-size:0.84rem;">During medical emergencies, families face panic, fragmented contact lists, and uncertainty about donor eligibility.</p>
-            </div>
-            <div class="stat-card">
-              <span class="pill pill-verified">2. Define</span>
-              <h4 style="margin-top:0.5rem;">The 5 km Time Gap</h4>
-              <p class="section-sub" style="font-size:0.84rem;">Hospitals need compatible, eligible donors nearby immediately without compromising personal location privacy.</p>
-            </div>
-            <div class="stat-card">
-              <span class="pill pill-verified">3. Ideate</span>
-              <h4 style="margin-top:0.5rem;">Hyperlocal + Consented</h4>
-              <p class="section-sub" style="font-size:0.84rem;">Combine Haversine radius matching, ABO/Rh + cooldown screening, and 1-click WhatsApp coordination.</p>
-            </div>
-            <div class="stat-card">
-              <span class="pill pill-verified">4. Prototype</span>
-              <h4 style="margin-top:0.5rem;">Full-Stack Healthcare Web App</h4>
-              <p class="section-sub" style="font-size:0.84rem;">Built with accessible HTML5, CSS3, Vanilla JS, Leaflet maps, Argon2id security, and SQLite persistence.</p>
-            </div>
-            <div class="stat-card">
-              <span class="pill pill-verified">5. Test</span>
-              <h4 style="margin-top:0.5rem;">Verified End-to-End Flows</h4>
-              <p class="section-sub" style="font-size:0.84rem;">Validated across mobile &amp; desktop viewports with 98+ automated backend and integration tests.</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== VIEW 7: USER PROFILE EDITOR (SAVED ON LAPTOP + 24H CACHE) ==================== -->
-      <section id="view-profile" class="card hidden" style="max-width:680px;margin:0 auto;">
-        <h2>My Account Profile</h2>
-        <p class="section-sub" style="margin-bottom:1.15rem;">Saved locally on your laptop and cached for 24+ hours after closing so you never need to re-enter your details.</p>
-        <form id="form-edit-profile">
-          <div class="form-row">
-            <div class="form-group">
-              <label for="pf-name">Full Name *</label>
-              <input id="pf-name" type="text" required />
-            </div>
-            <div class="form-group">
-              <label for="pf-email">Email (Verified Account ID)</label>
-              <input id="pf-email" type="email" disabled />
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label for="pf-phone">Indian Mobile Number (+91 Fixed) *</label>
-              <div class="phone-india-group">
-                <span class="phone-prefix-91">+91</span>
-                <input id="pf-phone" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required placeholder="9876543210" />
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="pf-city">City *</label>
-              <input id="pf-city" type="text" required />
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label for="pf-blood">Blood Group *</label>
-              <select id="pf-blood" required>
-                <option value="O+">O+</option>
-                <option value="O-">O-</option>
-                <option value="A+">A+</option>
-                <option value="A-">A-</option>
-                <option value="B+">B+</option>
-                <option value="B-">B-</option>
-                <option value="AB+">AB+</option>
-                <option value="AB-">AB-</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Age *</label>
-              <input id="pf-age" type="hidden" value="24" />
-              <div class="count-stepper" role="group" aria-label="Profile Age">
-                <button id="pf-age-dec" type="button" class="stepper-btn" aria-label="Decrease Age">-</button>
-                <div class="stepper-value-wrap">
-                  <span id="pf-age-display" class="stepper-number">24</span>
-                  <span class="stepper-unit">yrs</span>
-                </div>
-                <button id="pf-age-inc" type="button" class="stepper-btn" aria-label="Increase Age">+</button>
-              </div>
-            </div>
+        <!-- Sign In Form -->
+        <form id="form-signin">
+          <div class="form-group">
+            <label for="signin-email">Email Address</label>
+            <input id="signin-email" type="email" required placeholder="you@example.com" autocomplete="email" />
           </div>
           <div class="form-group">
-            <label>Gender (Required) *</label>
-            <div class="gender-binary-group">
-              <label class="gender-radio-label">
-                <input type="radio" name="pf-gender-radio" value="male" checked required />
-                <span>Male</span>
-              </label>
-              <label class="gender-radio-label">
-                <input type="radio" name="pf-gender-radio" value="female" required />
-                <span>Female</span>
-              </label>
+            <label for="signin-password">Password</label>
+            <input id="signin-password" type="password" required placeholder="Enter password" autocomplete="current-password" />
+          </div>
+          <div class="form-group" style="display:flex;align-items:center;gap:0.5rem;font-size:0.83rem;">
+            <input id="signin-remember" type="checkbox" checked style="width:18px;height:18px;" />
+            <label for="signin-remember" style="margin:0;cursor:pointer;">Keep me signed in on this phone</label>
+          </div>
+          <p style="font-size:0.76rem;color:var(--text-soft);margin:0 0 0.85rem;">
+            📍 Location permission will be requested upon sign-in. Refusing location exits the session.
+          </p>
+          <button id="btn-signin-submit" type="submit" class="btn btn-red btn-block">
+            Allow Location &amp; Sign In
+          </button>
+        </form>
+
+        <!-- Create Account Form -->
+        <form id="form-signup" class="hidden">
+          <div class="form-group">
+            <label for="signup-name">Full Name</label>
+            <input id="signup-name" type="text" required minlength="2" placeholder="e.g. Aarav Sharma" />
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="signup-email">Email</label>
+              <input id="signup-email" type="email" required placeholder="you@example.com" />
+            </div>
+            <div class="form-group">
+              <label for="signup-phone">WhatsApp / Phone</label>
+              <input id="signup-phone" type="tel" required placeholder="10-digit mobile number" />
             </div>
           </div>
-          <label class="checkbox-row">
-            <input id="pf-loc-consent" type="checkbox" />
-            <span>Allow approximate browser location for 5 km emergency donor matching.</span>
-          </label>
-          <button type="submit" class="btn btn-primary">Save Profile Changes</button>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="signup-password">Password</label>
+              <input id="signup-password" type="password" required minlength="10" placeholder="Min 10 chars (Aa1!)" />
+            </div>
+            <div class="form-group">
+              <label for="signup-confirm">Confirm</label>
+              <input id="signup-confirm" type="password" required minlength="10" placeholder="Repeat password" />
+            </div>
+          </div>
+          <small style="display:block;font-size:0.74rem;color:var(--text-soft);margin:-0.35rem 0 0.85rem;">
+            Include 10+ chars with uppercase, lowercase, number &amp; symbol (e.g. <code>SafePass#2026</code>).
+          </small>
+          <button id="btn-signup-submit" type="submit" class="btn btn-red btn-block">
+            Allow Location &amp; Create Account
+          </button>
         </form>
       </section>
 
-      <!-- ==================== VIEW 8: DONOR WHATSAPP ACCEPT / REJECT RESPONDER ==================== -->
-      <section id="view-donor-respond" class="card hidden" style="max-width:560px;margin:0 auto;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;">
-          <span class="blood-badge" id="resp-blood-badge">O+</span>
-          <span class="pill pill-stage">Emergency Donor Decision</span>
+      <!-- ==================== SCREEN 2: MOBILE MAIN HOME ==================== -->
+      <section id="screen-home" class="hidden">
+        <!-- Active Emergency / Shared Location Resume Card -->
+        <div id="home-active-session" class="live-banner hidden"></div>
+
+        <div style="margin-bottom:0.9rem;">
+          <h2 id="home-greeting" style="margin:0 0 0.15rem;font-size:1.22rem;">Hello</h2>
+          <span id="home-coords-caption" style="font-size:0.78rem;color:var(--text-soft);">📍 Live GPS active</span>
         </div>
-        <h2 style="margin-top:0.65rem;">Urgent Blood Need Near You</h2>
-        <p class="section-sub">Please choose whether you accept or reject this emergency blood request:</p>
-        <pre id="resp-message-box" class="summary-pre"></pre>
-        <div id="resp-status-banner" class="medical-notice hidden"></div>
-        <div class="form-row">
-          <button id="btn-donor-accept" type="button" class="btn btn-success btn-block">ACCEPT NEED</button>
-          <button id="btn-donor-decline" type="button" class="btn btn-primary btn-block">REJECT NEED</button>
+
+        <!-- RED Emergency Ask for Blood Primary Tab -->
+        <button id="btn-go-emergency" type="button" class="emergency-hero-btn">
+          <span class="emergency-hero-tag">Urgent Priority</span>
+          <span class="emergency-hero-title">🚨 Emergency Ask for Blood</span>
+          <span class="emergency-hero-desc">
+            Checks blood banks within 7 km first, then connects you directly to compatible donors within 5 km via WhatsApp.
+          </span>
+        </button>
+
+        <!-- Donate Blood Secondary Tab -->
+        <button id="btn-go-donate" type="button" class="donate-tile-btn">
+          <div>
+            <strong>🩸 Donate Blood</strong>
+            <span>Register as a nearby donor or respond to incoming emergency needs.</span>
+          </div>
+          <span style="font-size:1.3rem;color:var(--red);font-weight:800;">›</span>
+        </button>
+      </section>
+
+      <!-- ==================== SCREEN 3: EMERGENCY STEP 1 (PATIENT DETAILS -> 7KM BANKS) ==================== -->
+      <section id="screen-ask-step1" class="card hidden">
+        <h2>🚨 Emergency Ask for Blood</h2>
+        <p class="subtext">Enter patient details. Redobin will search nearby blood banks within a 7 km radius first.</p>
+
+        <form id="form-emergency-step1">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="em-blood-group">Blood Group Needed</label>
+              <select id="em-blood-group" required>
+                <option value="A+" selected>A+</option>
+                <option value="O+">O+</option>
+                <option value="O-">O−</option>
+                <option value="A-">A−</option>
+                <option value="B+">B+</option>
+                <option value="B-">B−</option>
+                <option value="AB+">AB+</option>
+                <option value="AB-">AB−</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="em-packs">Packs Needed</label>
+              <input id="em-packs" type="number" min="1" max="50" required value="8" />
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="em-sex">Patient Sex</label>
+              <select id="em-sex" required>
+                <option value="male" selected>Male</option>
+                <option value="female">Female</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="em-age">Patient Age (yrs)</label>
+              <input id="em-age" type="number" min="0" max="120" required value="24" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="em-phone">Your Contact / WhatsApp Number</label>
+            <input id="em-phone" type="tel" required placeholder="10-digit mobile number" />
+          </div>
+
+          <button type="submit" class="btn btn-red btn-block">
+            Search Blood Banks in 7 km Radius
+          </button>
+        </form>
+      </section>
+
+      <!-- ==================== SCREEN 4: 7KM BLOOD BANK RESULTS + ROTATING QUESTIONS ==================== -->
+      <section id="screen-bank-results" class="hidden">
+        <div class="card">
+          <h2>Blood Banks Within 7 km</h2>
+          <p id="bank-search-subtitle" class="subtext">Checking registered blood banks near your location...</p>
+          <div id="bank-results-container"></div>
+        </div>
+
+        <!-- Bottom Rotating Questions + Red Escalation Button to Next Page -->
+        <div class="escalation-footer-card">
+          <p id="rotating-question-text" class="rotating-question">Couldn't find bank nearby ?</p>
+          <button id="btn-escalate-to-donors-page" type="button" class="btn btn-red btn-block">
+            Request Nearby Donors Instead →
+          </button>
         </div>
       </section>
 
-    </main>
+      <!-- ==================== SCREEN 5: NEXT PAGE — GENERATED MESSAGE + 5KM DONOR SEARCH ==================== -->
+      <section id="screen-donor-message" class="hidden">
+        <div class="card">
+          <h2>Direct Donor Request (5 km)</h2>
+          <p class="subtext">
+            We generated a short, clear emergency summary for nearby donors. Tap the red button below to find compatible individual donors within 5 km.
+          </p>
 
-    <!-- ==================== PROFESSIONAL FOOTER (SECTION 19) ==================== -->
-    <footer class="site-footer">
-      <div class="footer-inner">
-        <div class="footer-grid">
-          <div>
-            <div class="brand-link" style="margin-bottom:0.55rem;">
-              <span class="brand-logo">
-                <svg class="svg-icon sm" viewBox="0 0 24 24">
-                  <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
-                </svg>
-              </span>
-              <span class="brand-name">Redoin</span>
+          <div class="msg-preview-box">
+            <div class="msg-preview-label">Generated WhatsApp Need Message</div>
+            <textarea id="generated-need-message"></textarea>
+          </div>
+
+          <button id="btn-search-5km-donors" type="button" class="btn btn-red btn-block">
+            Search Compatible Donors in 5 km Radius
+          </button>
+        </div>
+
+        <div id="donors-5km-card" class="card hidden">
+          <h3 id="donors-5km-heading">Compatible Donors Within 5 km</h3>
+          <p class="subtext">Tap a donor to send this message directly to their WhatsApp and share an Accept / Decline prompt.</p>
+          <div id="donors-5km-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== SCREEN 6: LIVE REQUEST SESSION & MUTUAL LOCATION SHARING ==================== -->
+      <section id="screen-live-session" class="card hidden">
+        <div id="live-session-content"></div>
+        <div id="live-session-map-wrap" class="hidden">
+          <div id="live-shared-map" class="map-frame"></div>
+          <button id="btn-blood-accepted-end" type="button" class="btn btn-red btn-block" style="margin-top:0.65rem;">
+            ✓ Blood Accepted (End Location Sharing)
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== SCREEN 7: DONOR ACCEPT / DECLINE RESPONSE VIEW ==================== -->
+      <section id="screen-donor-respond" class="card hidden">
+        <span class="blood-pill" id="resp-blood-badge" style="margin-bottom:0.6rem;">A+</span>
+        <h2>Emergency Blood Request Near You</h2>
+        <p class="subtext">A nearby patient on Redobin urgently needs compatible blood. Review the message below:</p>
+
+        <div class="msg-preview-box" id="resp-message-box" style="font-weight:600;font-size:0.92rem;"></div>
+
+        <p style="font-size:0.8rem;color:var(--text-soft);margin:0 0 1rem;">
+          If you tap <strong>Accept</strong>, live locations of you and the requester will be shared until the requester taps <strong>Blood Accepted</strong>.
+        </p>
+
+        <div class="form-row-2" id="resp-decision-buttons">
+          <button id="btn-donor-accept" type="button" class="btn btn-green">✓ Accept Need</button>
+          <button id="btn-donor-decline" type="button" class="btn btn-outline">✕ Decline</button>
+        </div>
+      </section>
+
+      <!-- ==================== SCREEN 8: DONATE BLOOD PORTAL ==================== -->
+      <section id="screen-donate" class="hidden">
+        <div class="card">
+          <h2>🩸 Register / Update Donor Availability</h2>
+          <p class="subtext">Join Redobin's 5 km emergency donor network near your current location.</p>
+
+          <form id="form-donate-register">
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="dn-name">Your Name</label>
+                <input id="dn-name" type="text" required placeholder="Full name" />
+              </div>
+              <div class="form-group">
+                <label for="dn-phone">WhatsApp Number</label>
+                <input id="dn-phone" type="tel" required placeholder="10-digit mobile number" />
+              </div>
             </div>
-            <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">
-              Your Blood Can Be Someone’s Second Chance at Life. Connecting emergency transfusion needs with willing local donors within 5 km.
-            </p>
-          </div>
 
-          <div>
-            <h4 style="font-size:0.88rem;">Quick Links</h4>
-            <ul class="footer-links">
-              <li><button type="button" class="footer-link-btn" data-nav="home">Home Dashboard</button></li>
-              <li><button type="button" class="footer-link-btn" data-nav="request-blood">Request Blood</button></li>
-              <li><button type="button" class="footer-link-btn" data-nav="find-donors">Find Donors Nearby</button></li>
-              <li><button type="button" class="footer-link-btn" data-nav="donate-blood">Become a Donor</button></li>
-            </ul>
-          </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="dn-group">Blood Group</label>
+                <select id="dn-group" required>
+                  <option value="O-">O−</option>
+                  <option value="O+" selected>O+</option>
+                  <option value="A-">A−</option>
+                  <option value="A+">A+</option>
+                  <option value="B-">B−</option>
+                  <option value="B+">B+</option>
+                  <option value="AB-">AB−</option>
+                  <option value="AB+">AB+</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="dn-sex">Sex</label>
+                <select id="dn-sex" required>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                </select>
+              </div>
+            </div>
 
-          <div>
-            <h4 style="font-size:0.88rem;">Trust &amp; Policies</h4>
-            <ul class="footer-links">
-              <li><button type="button" class="footer-link-btn" data-nav="about">About Us &amp; Mission</button></li>
-              <li><button type="button" class="footer-link-btn" id="footer-privacy-btn">Privacy Policy</button></li>
-              <li><button type="button" class="footer-link-btn" id="footer-terms-btn">Terms and Conditions</button></li>
-              <li><button type="button" class="footer-link-btn" id="footer-issues-btn">Report an Issue</button></li>
-            </ul>
-          </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="dn-dob">Date of Birth</label>
+                <input id="dn-dob" type="date" required value="1999-05-15" />
+              </div>
+              <div class="form-group">
+                <label for="dn-weight">Weight (kg)</label>
+                <input id="dn-weight" type="number" step="0.5" min="20" max="250" required value="66" />
+              </div>
+            </div>
 
-          <div>
-            <h4 style="font-size:0.88rem;">Emergency Coordination</h4>
-            <p style="font-size:0.84rem;color:var(--text-muted);margin:0 0 0.4rem;">
-              Support Desk: support@redoin.org
-            </p>
-            <p style="font-size:0.8rem;color:var(--text-soft);margin:0;">
-              Emergency use only. Always consult a qualified doctor immediately after blood transfer.
-            </p>
-          </div>
+            <button type="submit" class="btn btn-green btn-block">Save Donor Profile at My Location</button>
+          </form>
         </div>
 
-        <div class="footer-disclaimer">
-          <strong>Medical Disclaimer:</strong> This platform helps connect potential blood donors with people seeking blood. It does not provide medical advice, guarantee donor availability, or replace hospital blood banks and professional medical services. All donations and transfusions must follow applicable medical screening and hospital procedures.
+        <div class="card">
+          <h3>Open Emergency Requests Needing Donors</h3>
+          <p class="subtext">Tap any open request below to Accept or Decline.</p>
+          <div id="donate-incoming-list"></div>
         </div>
-      </div>
-    </footer>
-  </div>
+      </section>
 
-  <!-- ==================== REUSABLE INFO / NOTIFICATIONS / ISSUES MODAL ==================== -->
-  <div id="app-modal" class="modal-overlay hidden">
-    <div class="modal-card">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.85rem;">
-        <h3 id="modal-title" style="margin:0;">Information</h3>
-        <button id="btn-close-modal" type="button" class="icon-btn" aria-label="Close Dialog">
-          <svg class="svg-icon" viewBox="0 0 24 24">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
+      <!-- ==================== SCREEN 9: SETTINGS — GENERATE FAKE DEMO DATA ==================== -->
+      <section id="screen-demo-generator" class="card hidden">
+        <h2>🧪 Generate Fake Demo Data</h2>
+        <p class="subtext">
+          Creates realistic fake donors within 5 km of your live phone GPS so you can test the full 7 km bank miss → 5 km WhatsApp donor → live location flow anywhere!
+        </p>
+        <div class="form-group" style="display:flex;align-items:center;gap:0.55rem;">
+          <input id="demo-include-bank" type="checkbox" style="width:18px;height:18px;" />
+          <label for="demo-include-bank" style="margin:0;cursor:pointer;">
+            Also place a fake Blood Bank inside 7 km (leave unchecked to test "No bank in 7 km" flow)
+          </label>
+        </div>
+        <button id="btn-run-demo-seed" type="button" class="btn btn-red btn-block">
+          + Generate 8 Nearby Demo Donors &amp; 2 Requests
         </button>
-      </div>
-      <div id="modal-body"></div>
-    </div>
+      </section>
+
+      <!-- ==================== SCREEN 10: SETTINGS — REPORT AN ISSUE ==================== -->
+      <section id="screen-issues" class="card hidden">
+        <h2>💬 Report an Issue</h2>
+        <p class="subtext">Facing a bug or problem on Redobin? Type your issue below and we'll log it locally.</p>
+        <form id="form-issue-report">
+          <div class="form-group">
+            <label for="issue-text">Describe the issue you faced</label>
+            <textarea id="issue-text" required minlength="3" maxlength="1000" placeholder="Type what happened..."></textarea>
+          </div>
+          <button type="submit" class="btn btn-red btn-block">Submit Issue</button>
+        </form>
+        <div id="issues-history" style="margin-top:1.1rem;"></div>
+      </section>
+
+      <!-- ==================== SCREEN 11: SETTINGS — PRIVACY POLICY ==================== -->
+      <section id="screen-privacy" class="card hidden">
+        <h2>🔒 Redobin Privacy Policy</h2>
+        <p class="subtext">How Redobin protects donor and patient location data:</p>
+        <ul style="padding-left:1.15rem;font-size:0.87rem;color:var(--text-muted);display:flex;flex-direction:column;gap:0.55rem;">
+          <li><strong>Mandatory Consent at Login:</strong> Location access is requested explicitly when signing in. Refusing permission exits the session immediately.</li>
+          <li><strong>No Public Coordinate Exposure:</strong> During 5 km donor searches, only approximate distance (km) is shown—exact donor coordinates remain hidden.</li>
+          <li><strong>Consent-Only Mutual Sharing:</strong> Exact locations of the donor and requester are shared <em>only</em> after the donor taps <strong>Accept Need</strong>.</li>
+          <li><strong>Automatic Termination:</strong> Mutual location sharing stops immediately the moment the requester taps <strong>Blood Accepted</strong>.</li>
+        </ul>
+      </section>
+
+      <!-- ==================== SCREEN 12: SETTINGS — TERMS & CONDITIONS ==================== -->
+      <section id="screen-terms" class="card hidden">
+        <h2>📄 Terms &amp; Conditions</h2>
+        <ul style="padding-left:1.15rem;font-size:0.87rem;color:var(--text-muted);display:flex;flex-direction:column;gap:0.55rem;">
+          <li><strong>Preliminary Screening Only:</strong> Redobin checks ABO/Rh compatibility and self-reported age, weight, and donation intervals. It is <strong>not</strong> medical clearance.</li>
+          <li><strong>Licensed Hospital Screening:</strong> All physical blood collection, cross-matching, and infectious-disease testing must be performed by a licensed blood bank or hospital.</li>
+          <li><strong>Voluntary Unpaid Donation:</strong> Redobin connects voluntary emergency blood donors—buying or selling blood is strictly prohibited.</li>
+        </ul>
+      </section>
+
+    </main>
   </div>
 
   <div id="toast-stack" class="toast-stack"></div>

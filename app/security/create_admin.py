@@ -1,7 +1,7 @@
 r"""Protected local CLI utility for creating Blood Donor Match administrator accounts.
 
 Usage (Windows PowerShell from `blood-donor-match/`):
-    .\.venv\Scripts\python.exe -m app.security.create_admin --name "System Admin" --email "admin@example.com" --phone "+919876543210"
+    .\.venv\Scripts\python.exe -m app.security.create_admin --name "System Admin" --email "admin@example.com" --phone "+91XXXXXXXXXX"
 """
 
 import argparse

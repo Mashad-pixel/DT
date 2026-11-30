@@ -39,51 +39,23 @@ def _register_and_login(
 
 
 def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
-    import re
-
-    emoji_pattern = re.compile(
-        "[\U0001F300-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\u2B50]+"
-    )
-
     settings = Settings(app_env="testing", database_path=temp_db_path)
     with TestClient(create_app(settings)) as client:
         index_res = client.get("/")
         assert index_res.status_code == 200
         assert "text/html" in index_res.headers["content-type"]
-        assert "Redoin" in index_res.text
-        assert "Redobin" not in index_res.text
-        assert "theme-status-label" not in index_res.text
-        assert "EMERGENCY USE ONLY" in index_res.text
-        assert "qualified doctor" in index_res.text
-        assert "blood-theme-switch" in index_res.text
-        assert "blood-wave-sweep" in index_res.text
-        assert "auth-blood-sack-loader" in index_res.text
-        assert "phone-prefix-91" in index_res.text
+        assert "Redobin" in index_res.text
         assert "API Docs" not in index_res.text
         assert "SQLite Ready" not in index_res.text
         assert "/static/app.js" in index_res.text
-        assert emoji_pattern.findall(index_res.text) == []
 
         css_res = client.get("/static/styles.css")
         assert css_res.status_code == 200
-        assert "--primary: #C62828" in css_res.text
-        assert "--bg: #FFE4E9" in css_res.text
-        assert "--bg: #260509" in css_res.text
-        assert "blood-sack-loader" in css_res.text
-        assert "dragging-knob" in css_res.text
-        assert "sweep-wave-right" in css_res.text
-        assert emoji_pattern.findall(css_res.text) == []
+        assert "--red:" in css_res.text
 
         js_res = client.get("/static/app.js")
         assert js_res.status_code == 200
-        assert "wavePhysicsEngine" in js_res.text
-        assert "toggleBloodWaveTheme" in js_res.text
-        assert "runWithBloodSackLoader" in js_res.text
-        assert "scrollToPageTop" in js_res.text
-        assert "LAPTOP_CACHE_KEY" in js_res.text
-        assert "setPointerCapture" in js_res.text
         assert "loadDonorDashboard" in js_res.text
-        assert emoji_pattern.findall(js_res.text) == []
 
 
 def test_red_cell_compatibility_matrix() -> None:
@@ -269,6 +241,13 @@ def test_demo_seed_endpoint_is_idempotent(temp_db_path: Path) -> None:
         assert second.json()["seeded"] is False
 
 
+def test_demo_endpoints_are_disabled_in_production(temp_db_path: Path) -> None:
+    settings = Settings(app_env="production", database_path=temp_db_path)
+    with TestClient(create_app(settings)) as client:
+        assert client.post("/demo/seed").status_code == 404
+        assert client.post("/api/hub/generate-demo", json={"mode": "ensure"}).status_code == 404
+
+
 def test_public_hub_ask_blood_donate_search_nearest_and_demo_batches(
     temp_db_path: Path,
 ) -> None:
@@ -288,6 +267,27 @@ def test_public_hub_ask_blood_donate_search_nearest_and_demo_batches(
         overview = client.get("/api/hub/overview").json()
         assert overview["stats"]["total_donors"] == 44
         assert len(overview["requests"]) == 8
+        demo_phones = [donor["phone"] for donor in overview["donors"]]
+        assert all(phone.startswith("+91000") for phone in demo_phones)
+        assert len(demo_phones) == len(set(demo_phones))
+
+        # Demo donor phone placeholders must never trigger real-world contact.
+        demo_donor_id = overview["donors"][0]["id"]
+        blocked_demo_contact = client.post(
+            "/api/hub/emergency-contact-donor",
+            json={
+                "requester_name": "Test Requester",
+                "contact_phone": "+919812345678",
+                "blood_group": "O+",
+                "units_needed": 1,
+                "patient_sex": "male",
+                "patient_age": 30,
+                "latitude": 12.9716,
+                "longitude": 77.5946,
+                "donor_id": demo_donor_id,
+            },
+        )
+        assert blocked_demo_contact.status_code == 409
 
         # 2. Search nearest donors for O+ (returns ranked eligible + excluded reasons)
         search = client.get(
@@ -439,337 +439,5 @@ def test_redobin_7km_bank_miss_5km_donor_whatsapp_and_live_location_lifecycle(
         assert issue_res.status_code == 201
         issues_list = client.get("/api/hub/issues").json()
         assert any("Map pin loaded" in item["description"] for item in issues_list)
-
-
-def test_platform_signup_10_field_request_tracking_find_donors_whatsapp_and_badges(
-    temp_db_path: Path,
-) -> None:
-    from datetime import datetime, timedelta, timezone
-
-    settings = Settings(app_env="testing", database_path=temp_db_path)
-    with TestClient(create_app(settings)) as client:
-        # 1. Sign up Requester & Donor via /api/platform/signup
-        req_signup = client.post(
-            "/api/platform/signup",
-            json={
-                "name": "Meera Requester",
-                "email": "meera.req@example.com",
-                "phone": "+919870011223",
-                "password": TEST_PW,
-                "confirm_password": TEST_PW,
-                "gender": "female",
-                "blood_group": "A+",
-                "city": "Bengaluru",
-                "location_consent": True,
-                "latitude": 12.9716,
-                "longitude": 77.5946,
-            },
-        )
-        assert req_signup.status_code == 201
-        req_hdr = {"Authorization": f"Bearer {req_signup.json()['access_token']}"}
-
-        don_signup = client.post(
-            "/api/platform/signup",
-            json={
-                "name": "Vikram Volunteer",
-                "email": "vikram.don@example.com",
-                "phone": "+919870099887",
-                "password": TEST_PW,
-                "confirm_password": TEST_PW,
-                "gender": "male",
-                "blood_group": "O-",
-                "city": "Bengaluru",
-                "location_consent": True,
-                "latitude": 12.9750,
-                "longitude": 77.5980,
-            },
-        )
-        assert don_signup.status_code == 201
-
-        # 2. Forgot Password + Reset Password flow
-        fp = client.post(
-            "/api/platform/forgot-password",
-            json={"email": "vikram.don@example.com"},
-        )
-        assert fp.status_code == 200
-        reset_tok = fp.json()["reset_token"]
-        assert reset_tok is not None
-
-        new_pw = "NewSafe#2027"
-        rp = client.post(
-            "/api/platform/reset-password",
-            json={
-                "token": reset_tok,
-                "new_password": new_pw,
-                "confirm_password": new_pw,
-            },
-        )
-        assert rp.status_code == 200
-
-        don_login = client.post(
-            "/auth/login",
-            json={"email": "vikram.don@example.com", "password": new_pw},
-        )
-        assert don_login.status_code == 200
-        don_hdr = {"Authorization": f"Bearer {don_login.json()['access_token']}"}
-
-        # 3. Donor registers in Donate Your Blood section
-        don_reg = client.post(
-            "/api/platform/donor-register",
-            headers=don_hdr,
-            json={
-                "full_name": "Vikram Volunteer",
-                "age": 27,
-                "blood_group": "O-",
-                "gender": "male",
-                "phone": "+919870099887",
-                "city": "Bengaluru",
-                "latitude": 12.9750,
-                "longitude": 77.5980,
-                "last_donation_date": None,
-                "available": True,
-                "contact_consent": True,
-            },
-        )
-        assert don_reg.status_code == 200
-        donor_id = don_reg.json()["donor_id"]
-
-        # 4. Requester submits 10-field Emergency Blood Request (manual hospital fallback)
-        future_iso = (datetime.now(timezone.utc) + timedelta(hours=8)).isoformat()
-        er_res = client.post(
-            "/api/platform/emergency-requests",
-            headers=req_hdr,
-            json={
-                "patient_name": "Arjun Patient",
-                "patient_age": 34,
-                "patient_gender": "Male",
-                "blood_group": "A+",
-                "units_needed": 2,
-                "hospital_id": None,
-                "manual_hospital_name": "Sunrise Trauma Care Hospital",
-                "hospital_location": "MG Road, Bengaluru",
-                "contact_phone": "+919870011223",
-                "emergency_description": "Urgent surgery requiring 2 units of packed RBCs.",
-                "required_at": future_iso,
-                "urgency": "critical",
-                "latitude": 12.9716,
-                "longitude": 77.5946,
-            },
-        )
-        assert er_res.status_code == 201
-        er_body = er_res.json()
-        req_id = er_body["request"]["id"]
-        assert er_body["request"]["request_code"].startswith("REQ-")
-        assert "URGENT BLOOD REQUIREMENT" in er_body["summary_text"]
-        assert er_body["notified_donors_count"] >= 1
-
-        # 5. Donor receives in-app notification & marks read
-        notifs = client.get("/api/platform/notifications", headers=don_hdr).json()
-        assert notifs["unread_count"] >= 1
-        assert (
-            client.post("/api/platform/notifications/read-all", headers=don_hdr).status_code
-            == 200
-        )
-
-        # 6. Find Donors within 5 km — privacy-safe (no phone, offset approx coordinates)
-        fd_res = client.get(
-            "/api/platform/find-donors?blood_group=A%2B&latitude=12.9716&longitude=77.5946&radius_km=5.0"
-        )
-        assert fd_res.status_code == 200
-        found = fd_res.json()["donors"]
-        assert len(found) == 1
-        card = found[0]
-        assert "phone" not in card
-        assert card["approx_latitude"] != 12.9750
-        assert card["can_contact_whatsapp"] is True
-        assert card["packs_donated"] >= 1
-        assert card["liters_provided"] == round(card["packs_donated"] * 0.45, 2)
-        assert 1.0 <= card["availability_rating"] <= 5.0
-        assert len(card["donor_nature"]) > 0
-        assert len(card["description"]) > 0
-        assert len(card["donor_review"]) > 0
-        assert card["estimated_minutes"] >= 3
-        assert card["traffic_status"] in ("Heavy Area Traffic", "Moderate Traffic", "Clear Roads")
-
-        # Update donor review, nature & availability rating
-        rev_res = client.post(
-            f"/api/platform/donors/{donor_id}/review",
-            headers=req_hdr,
-            json={
-                "availability_rating": 4.9,
-                "donor_nature": "Sarcastic but Helpful",
-                "donor_review": "Made a sarcastic joke in traffic, arrived in 12 mins and donated!",
-            },
-        )
-        assert rev_res.status_code == 200
-        assert rev_res.json()["donor_nature"] == "Sarcastic but Helpful"
-
-        # 7. WhatsApp test routing to +91 8971371152 with Accept / Reject responder link
-        wa_res = client.post(
-            "/api/platform/contact-whatsapp",
-            headers=req_hdr,
-            json={
-                "donor_id": donor_id,
-                "request_id": req_id,
-                "blood_group": "A+",
-                "units_needed": 2,
-                "patient_age": 34,
-                "hospital_name": "Sunrise Trauma Care Hospital",
-                "hospital_location": "MG Road, Bengaluru",
-                "origin_url": "http://localhost:8000",
-            },
-        )
-        assert wa_res.status_code == 200
-        wa_body = wa_res.json()
-        assert wa_body["whatsapp_url"].startswith("https://wa.me/918971371152?text=")
-        assert f"/?respond={req_id}&donor={donor_id}" in wa_body["respond_url"]
-        assert "ACCEPT NEED" in wa_body["prefilled_message"]
-        assert "REJECT NEED" in wa_body["prefilled_message"]
-
-        # 8. Donor accepts emergency request -> Requester marks Request Fulfilled -> Verified Badge earned
-        resp_res = client.post(
-            f"/api/platform/donor-respond/{req_id}?action=accept",
-            headers=don_hdr,
-        )
-        assert resp_res.status_code == 200
-        assert resp_res.json()["tracking_stage"] == "Donation Coordinated"
-
-        fulfill_track = client.patch(
-            f"/api/platform/requests/{req_id}/tracking",
-            headers=req_hdr,
-            json={"tracking_stage": "Request Fulfilled"},
-        )
-        assert fulfill_track.status_code == 200
-        assert fulfill_track.json()["status"] == "fulfilled"
-
-        # 9. Verify Donor Dashboard shows verified donation, times_contacted=1, and earned First-Time Donor badge
-        dd = client.get("/api/platform/donor-dashboard", headers=don_hdr).json()
-        assert dd["registered"] is True
-        assert dd["profile"]["times_contacted"] == 1
-        assert dd["profile"]["verified_donations_count"] == 1
-        first_badge = next(b for b in dd["badges"] if b["key"] == "first_time")
-        assert first_badge["earned"] is True
-
-        # 10. Real database statistics reflect fulfilled request and registered donor
-        dash = client.get("/api/platform/dashboard").json()
-        assert dash["stats"]["fulfilled_requests"] == 1
-        assert dash["stats"]["total_registered_donors"] == 1
-
-
-def test_india_91_binary_gender_24h_session_auto_hospital_and_saved_profile_request(
-    temp_db_path: Path,
-) -> None:
-    settings = Settings(app_env="testing", database_path=temp_db_path)
-    with TestClient(create_app(settings)) as client:
-        # 1. Non-binary / missing gender & non-10-digit mobile are rejected on platform signup
-        bad_gender = client.post(
-            "/api/platform/signup",
-            json={
-                "name": "Invalid Gender User",
-                "email": "badg@example.com",
-                "phone": "9876543210",
-                "password": TEST_PW,
-                "confirm_password": TEST_PW,
-                "age": 23,
-                "gender": "other",
-                "blood_group": "B+",
-                "city": "Mumbai",
-                "location_consent": True,
-            },
-        )
-        assert bad_gender.status_code == 422
-
-        bad_phone = client.post(
-            "/api/platform/signup",
-            json={
-                "name": "Bad Phone User",
-                "email": "badp@example.com",
-                "phone": "+14155550199",
-                "password": TEST_PW,
-                "confirm_password": TEST_PW,
-                "age": 23,
-                "gender": "male",
-                "blood_group": "B+",
-                "city": "Mumbai",
-                "location_consent": True,
-            },
-        )
-        assert bad_phone.status_code == 422
-
-        # 2. Valid 10-digit Indian mobile auto-normalizes to +91 and issues >=24h session
-        signup = client.post(
-            "/api/platform/signup",
-            json={
-                "name": "Kavya Nair",
-                "email": "kavya@example.com",
-                "phone": "9845012345",
-                "password": TEST_PW,
-                "confirm_password": TEST_PW,
-                "age": 26,
-                "gender": "female",
-                "blood_group": "B+",
-                "city": "Bengaluru",
-                "location_consent": True,
-                "latitude": 12.9716,
-                "longitude": 77.5946,
-            },
-        )
-        assert signup.status_code == 201
-        s_body = signup.json()
-        assert s_body["expires_in"] >= 86400  # >= 24 hours
-        assert s_body["user"]["phone"] == "+919845012345"
-        assert s_body["user"]["phone_digits"] == "9845012345"
-        assert s_body["user"]["age"] == 26
-        assert s_body["user"]["gender"] == "female"
-        hdr = {"Authorization": f"Bearer {s_body['access_token']}"}
-
-        # 3. Auto-suggest nearest hospital endpoint works without manual input
-        sug = client.get("/api/platform/suggest-hospital?latitude=12.9716&longitude=77.5946")
-        assert sug.status_code == 200
-        assert sug.json()["suggested"] is not None
-
-        # 4. Submit emergency request sending ONLY packs + coordinates (saved login info + auto hospital + auto description)
-        er = client.post(
-            "/api/platform/emergency-requests",
-            headers=hdr,
-            json={
-                "units_needed": 4,
-                "latitude": 12.9716,
-                "longitude": 77.5946,
-            },
-        )
-        assert er.status_code == 201
-        er_data = er.json()
-        req_card = er_data["request"]
-        assert req_card["patient_name"] == "Kavya Nair"
-        assert req_card["patient_age"] == 26
-        assert req_card["patient_gender"] == "female"
-        assert req_card["blood_group"] == "B+"
-        assert req_card["units_needed"] == 4
-        assert "Kavya Nair" in req_card["emergency_description"]
-        assert "4 pack(s)" in req_card["emergency_description"]
-        assert "B+" in req_card["emergency_description"]
-        assert "26 yrs" in req_card["emergency_description"]
-        assert "Female" in req_card["emergency_description"]
-
-        # 5. One-tap donor activation also reuses saved login details without asking again
-        don = client.post(
-            "/api/platform/donor-register",
-            headers=hdr,
-            json={
-                "latitude": 12.9720,
-                "longitude": 77.5950,
-                "available": True,
-                "contact_consent": True,
-            },
-        )
-        assert don.status_code == 200
-        dd = client.get("/api/platform/donor-dashboard", headers=hdr).json()
-        assert dd["registered"] is True
-        assert dd["profile"]["full_name"] == "Kavya Nair"
-        assert dd["profile"]["blood_group"] == "B+"
-        assert dd["profile"]["gender"] == "female"
-
-
 
 

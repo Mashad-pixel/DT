@@ -4,7 +4,6 @@
 !.env.example
 
 # Local SQLite databases and journal/WAL files
-data/.jwt_secret
 data/*.db
 data/*.db-journal
 data/*.db-wal
