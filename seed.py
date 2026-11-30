@@ -25,19 +25,18 @@ from app.services.request_service import create_urgent_request
 DEMO_PASSWORD = "DemoUser#2026"
 DEMO_HOSPITAL_EMAIL = "hospital@bloodmatch.org"
 DEMO_DONOR_EMAIL = "donor@bloodmatch.org"
-DEMO_PHONE_PREFIX = "+91000"  # Deliberately non-routable placeholder prefix.
 
 _BASE_LAT = 12.9716
 _BASE_LON = 77.5946
 
 # 6 realistic hospitals / trauma centers needing blood across the city
-_DEMO_HOSPITALS: tuple[tuple[str, str, str, float, float], ...] = (
-    ("City Trauma & Blood Center", DEMO_HOSPITAL_EMAIL, "", 0.000, 0.000),
-    ("St. John's Emergency Care", "stjohns@bloodmatch.org", "", -0.028, 0.024),
-    ("Manipal Critical Care Unit", "manipal@bloodmatch.org", "", 0.016, 0.048),
-    ("Apollo Heart & Surgery Institute", "apollo@bloodmatch.org", "", -0.042, -0.012),
-    ("Victoria Public Blood Bank", "victoria@bloodmatch.org", "", -0.008, -0.022),
-    ("Aster Maternal & Neonatal Wing", "aster@bloodmatch.org", "", 0.046, -0.005),
+_DEMO_HOSPITALS: tuple[tuple[str, str, float, float], ...] = (
+    ("City Trauma & Blood Center", DEMO_HOSPITAL_EMAIL, 0.000, 0.000),
+    ("St. John's Emergency Care", "stjohns@bloodmatch.org", -0.028, 0.024),
+    ("Manipal Critical Care Unit", "manipal@bloodmatch.org", 0.016, 0.048),
+    ("Apollo Heart & Surgery Institute", "apollo@bloodmatch.org", -0.042, -0.012),
+    ("Victoria Public Blood Bank", "victoria@bloodmatch.org", -0.008, -0.022),
+    ("Aster Maternal & Neonatal Wing", "aster@bloodmatch.org", 0.046, -0.005),
 )
 
 # Initial urgent requests (email, blood_group, units_needed, urgency, radius_km)
@@ -51,43 +50,43 @@ _INITIAL_REQUESTS: tuple[tuple[str, str, int, str, float], ...] = (
 )
 
 # 36 realistic donors across all 8 blood groups (mix of eligible, recent donors, and deferred)
-_DEMO_DONORS: tuple[tuple[str, str, str, str, str, int, float, float, float, int | None, int | None], ...] = (
-    ("Aarav Kulkarni", DEMO_DONOR_EMAIL, "", "O-", "male", 28, 72.0, 0.008, 0.010, 140, None),
-    ("Meera Nair", "donor02@bloodmatch.org", "", "O-", "female", 31, 58.0, -0.012, 0.006, None, None),
-    ("Rohan Deshmukh", "donor03@bloodmatch.org", "", "O-", "male", 35, 78.0, 0.019, -0.015, 200, None),
-    ("Ananya Iyer", "donor04@bloodmatch.org", "", "O-", "female", 26, 54.0, -0.025, -0.018, 45, None),
-    ("Karthik Shetty", "donor05@bloodmatch.org", "", "O+", "male", 29, 74.0, 0.011, 0.014, 110, None),
-    ("Divya Menon", "donor06@bloodmatch.org", "", "O+", "female", 24, 55.0, -0.009, 0.021, 160, None),
-    ("Siddharth Rao", "donor07@bloodmatch.org", "", "O+", "male", 41, 81.0, 0.028, 0.009, None, None),
-    ("Pooja Hegde", "donor08@bloodmatch.org", "", "O+", "female", 33, 61.0, -0.031, 0.012, 180, 14),
-    ("Vikram Reddy", "donor09@bloodmatch.org", "", "O+", "male", 22, 66.0, 0.015, -0.022, 95, None),
-    ("Neha Joshi", "donor10@bloodmatch.org", "", "A-", "female", 27, 57.0, 0.006, -0.011, 150, None),
-    ("Arjun Bhat", "donor11@bloodmatch.org", "", "A-", "male", 38, 76.0, -0.017, -0.008, None, None),
-    ("Sneha Patil", "donor12@bloodmatch.org", "", "A-", "female", 30, 53.0, 0.042, 0.031, 210, None),
-    ("Pranav Kamath", "donor13@bloodmatch.org", "", "A-", "male", 25, 69.0, -0.014, 0.027, 30, None),
-    ("Kavya Krishnan", "donor14@bloodmatch.org", "", "A+", "female", 29, 59.0, 0.007, 0.005, 130, None),
-    ("Nikhil Gowda", "donor15@bloodmatch.org", "", "A+", "male", 34, 79.0, -0.011, -0.014, 100, None),
-    ("Ritu Verma", "donor16@bloodmatch.org", "", "A+", "female", 23, 52.0, 0.022, 0.018, None, None),
-    ("Harish Pai", "donor17@bloodmatch.org", "", "A+", "male", 45, 83.0, -0.029, 0.024, 300, None),
-    ("Aditi Kulkarni", "donor18@bloodmatch.org", "", "A+", "female", 21, 47.5, 0.010, -0.009, None, None),
-    ("Varun Srinivas", "donor19@bloodmatch.org", "", "B-", "male", 32, 73.0, 0.013, -0.006, 120, None),
-    ("Lakshmi Murthy", "donor20@bloodmatch.org", "", "B-", "female", 36, 62.0, -0.020, 0.015, None, None),
-    ("Deepak Nambiar", "donor21@bloodmatch.org", "", "B-", "male", 27, 70.0, 0.055, -0.040, 190, None),
-    ("Shruti Bose", "donor22@bloodmatch.org", "", "B-", "female", 29, 56.0, -0.008, -0.019, 80, None),
-    ("Akash Pillai", "donor23@bloodmatch.org", "", "B+", "male", 30, 75.0, 0.005, 0.012, 105, None),
-    ("Tanvi Chawla", "donor24@bloodmatch.org", "", "B+", "female", 26, 58.0, -0.016, 0.009, 145, None),
-    ("Gaurav Mishra", "donor25@bloodmatch.org", "", "B+", "male", 39, 82.0, 0.024, -0.017, None, None),
-    ("Nandini Das", "donor26@bloodmatch.org", "", "B+", "female", 33, 60.0, -0.022, -0.025, 220, None),
-    ("Manish Tiwari", "donor27@bloodmatch.org", "", "B+", "male", 24, 67.0, 0.031, 0.022, 60, None),
-    ("Ishita Banerjee", "donor28@bloodmatch.org", "", "AB-", "female", 28, 55.0, 0.012, 0.008, 175, None),
-    ("Suresh Kumar", "donor29@bloodmatch.org", "", "AB-", "male", 42, 77.0, -0.018, -0.012, None, None),
-    ("Rashmi Shenoy", "donor30@bloodmatch.org", "", "AB-", "female", 31, 57.0, 0.068, 0.052, 160, None),
-    ("Kiran Nadkarni", "donor31@bloodmatch.org", "", "AB-", "male", 37, 74.0, -0.045, 0.038, 250, None),
-    ("Swati Prabhu", "donor32@bloodmatch.org", "", "AB+", "female", 25, 54.0, 0.009, -0.007, 140, None),
-    ("Abhishek Jain", "donor33@bloodmatch.org", "", "AB+", "male", 33, 76.0, -0.013, 0.016, 95, None),
-    ("Pallavi Holla", "donor34@bloodmatch.org", "", "AB+", "female", 29, 60.0, 0.021, -0.013, None, None),
-    ("Naveen Acharya", "donor35@bloodmatch.org", "", "AB+", "male", 48, 84.0, -0.027, -0.020, 185, None),
-    ("Bhavana Kini", "donor36@bloodmatch.org", "", "O-", "female", 34, 59.0, 0.016, 0.019, 155, None),
+_DEMO_DONORS: tuple[tuple[str, str, str, str, int, float, float, float, int | None, int | None], ...] = (
+    ("Aarav Kulkarni", DEMO_DONOR_EMAIL, "O-", "male", 28, 72.0, 0.008, 0.010, 140, None),
+    ("Meera Nair", "donor02@bloodmatch.org", "O-", "female", 31, 58.0, -0.012, 0.006, None, None),
+    ("Rohan Deshmukh", "donor03@bloodmatch.org", "O-", "male", 35, 78.0, 0.019, -0.015, 200, None),
+    ("Ananya Iyer", "donor04@bloodmatch.org", "O-", "female", 26, 54.0, -0.025, -0.018, 45, None),
+    ("Karthik Shetty", "donor05@bloodmatch.org", "O+", "male", 29, 74.0, 0.011, 0.014, 110, None),
+    ("Divya Menon", "donor06@bloodmatch.org", "O+", "female", 24, 55.0, -0.009, 0.021, 160, None),
+    ("Siddharth Rao", "donor07@bloodmatch.org", "O+", "male", 41, 81.0, 0.028, 0.009, None, None),
+    ("Pooja Hegde", "donor08@bloodmatch.org", "O+", "female", 33, 61.0, -0.031, 0.012, 180, 14),
+    ("Vikram Reddy", "donor09@bloodmatch.org", "O+", "male", 22, 66.0, 0.015, -0.022, 95, None),
+    ("Neha Joshi", "donor10@bloodmatch.org", "A-", "female", 27, 57.0, 0.006, -0.011, 150, None),
+    ("Arjun Bhat", "donor11@bloodmatch.org", "A-", "male", 38, 76.0, -0.017, -0.008, None, None),
+    ("Sneha Patil", "donor12@bloodmatch.org", "A-", "female", 30, 53.0, 0.042, 0.031, 210, None),
+    ("Pranav Kamath", "donor13@bloodmatch.org", "A-", "male", 25, 69.0, -0.014, 0.027, 30, None),
+    ("Kavya Krishnan", "donor14@bloodmatch.org", "A+", "female", 29, 59.0, 0.007, 0.005, 130, None),
+    ("Nikhil Gowda", "donor15@bloodmatch.org", "A+", "male", 34, 79.0, -0.011, -0.014, 100, None),
+    ("Ritu Verma", "donor16@bloodmatch.org", "A+", "female", 23, 52.0, 0.022, 0.018, None, None),
+    ("Harish Pai", "donor17@bloodmatch.org", "A+", "male", 45, 83.0, -0.029, 0.024, 300, None),
+    ("Aditi Kulkarni", "donor18@bloodmatch.org", "A+", "female", 21, 47.5, 0.010, -0.009, None, None),
+    ("Varun Srinivas", "donor19@bloodmatch.org", "B-", "male", 32, 73.0, 0.013, -0.006, 120, None),
+    ("Lakshmi Murthy", "donor20@bloodmatch.org", "B-", "female", 36, 62.0, -0.020, 0.015, None, None),
+    ("Deepak Nambiar", "donor21@bloodmatch.org", "B-", "male", 27, 70.0, 0.055, -0.040, 190, None),
+    ("Shruti Bose", "donor22@bloodmatch.org", "B-", "female", 29, 56.0, -0.008, -0.019, 80, None),
+    ("Akash Pillai", "donor23@bloodmatch.org", "B+", "male", 30, 75.0, 0.005, 0.012, 105, None),
+    ("Tanvi Chawla", "donor24@bloodmatch.org", "B+", "female", 26, 58.0, -0.016, 0.009, 145, None),
+    ("Gaurav Mishra", "donor25@bloodmatch.org", "B+", "male", 39, 82.0, 0.024, -0.017, None, None),
+    ("Nandini Das", "donor26@bloodmatch.org", "B+", "female", 33, 60.0, -0.022, -0.025, 220, None),
+    ("Manish Tiwari", "donor27@bloodmatch.org", "B+", "male", 24, 67.0, 0.031, 0.022, 60, None),
+    ("Ishita Banerjee", "donor28@bloodmatch.org", "AB-", "female", 28, 55.0, 0.012, 0.008, 175, None),
+    ("Suresh Kumar", "donor29@bloodmatch.org", "AB-", "male", 42, 77.0, -0.018, -0.012, None, None),
+    ("Rashmi Shenoy", "donor30@bloodmatch.org", "AB-", "female", 31, 57.0, 0.068, 0.052, 160, None),
+    ("Kiran Nadkarni", "donor31@bloodmatch.org", "AB-", "male", 37, 74.0, -0.045, 0.038, 250, None),
+    ("Swati Prabhu", "donor32@bloodmatch.org", "AB+", "female", 25, 54.0, 0.009, -0.007, 140, None),
+    ("Abhishek Jain", "donor33@bloodmatch.org", "AB+", "male", 33, 76.0, -0.013, 0.016, 95, None),
+    ("Pallavi Holla", "donor34@bloodmatch.org", "AB+", "female", 29, 60.0, 0.021, -0.013, None, None),
+    ("Naveen Acharya", "donor35@bloodmatch.org", "AB+", "male", 48, 84.0, -0.027, -0.020, 185, None),
+    ("Bhavana Kini", "donor36@bloodmatch.org", "O-", "female", 34, 59.0, 0.016, 0.019, 155, None),
 )
 
 _FIRST_NAMES: tuple[str, ...] = (
@@ -110,16 +109,12 @@ _CLINIC_NAMES: tuple[str, ...] = (
 _CACHED_DEMO_HASH: str | None = None
 
 
-def _generate_demo_phone(db: Session) -> str:
-    """Return a randomized, deliberately non-routable phone placeholder for demo accounts.
-
-    Indian mobile numbers are never fabricated for demo records: a random valid-looking
-    number could belong to a real person and accidentally receive calls or WhatsApp messages.
-    The +91000 prefix is accepted by the app's generic phone validator but is not an
-    Indian mobile number.
-    """
+def generate_random_10digit_phone(db: Session) -> str:
+    """Generate a unique random 10-digit Indian mobile number (+91 + 10 random digits)."""
     while True:
-        phone = f"{DEMO_PHONE_PREFIX}{secrets.randbelow(10_000_000):07d}"
+        first_digit = secrets.choice("6789")
+        tail_digits = f"{secrets.randbelow(1_000_000_000):09d}"
+        phone = f"+91{first_digit}{tail_digits}"
         if db.scalar(select(User.id).where(User.phone == phone)) is None:
             return phone
 
@@ -151,16 +146,17 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
     today = date.today()
 
     hospital_users_by_email: dict[str, User] = {}
-    for h_name, h_email, _legacy_phone, dlat, dlon in _DEMO_HOSPITALS:
+    for h_name, h_email, dlat, dlon in _DEMO_HOSPITALS:
         existing_u = db.scalar(select(User).where(User.email == h_email))
         if existing_u is not None:
             hospital_users_by_email[h_email] = existing_u
             continue
 
+        h_phone = generate_random_10digit_phone(db)
         h_user = User(
             name=h_name,
             email=h_email,
-            phone=_generate_demo_phone(db),
+            phone=h_phone,
             password_hash=shared_hash,
             role=UserRole.HOSPITAL.value,
             is_active=True,
@@ -174,6 +170,9 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
                 latitude=round(_BASE_LAT + dlat, 6),
                 longitude=round(_BASE_LON + dlon, 6),
                 verified=True,
+                address=f"{h_name}, Bengaluru Medical Corridor",
+                city="Bengaluru",
+                contact_phone=h_phone,
             )
         )
         hospital_users_by_email[h_email] = h_user
@@ -184,7 +183,6 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
     for (
         raw_name,
         email,
-        _legacy_phone,
         group,
         sex,
         age,
@@ -196,10 +194,11 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
     ) in _DEMO_DONORS:
         if db.scalar(select(User.id).where(User.email == email)) is not None:
             continue
+        phone = generate_random_10digit_phone(db)
         donor_user = User(
             name=raw_name[:1].upper() + raw_name[1:],
             email=email,
-            phone=_generate_demo_phone(db),
+            phone=phone,
             password_hash=shared_hash,
             role=UserRole.DONOR.value,
             is_active=True,
@@ -219,6 +218,36 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
             else None
         )
 
+        ver_cnt = 2 if days_since_don and days_since_don >= 150 else (1 if days_since_don else 0)
+        packs_cnt = (created_donors % 8) + 2 if days_since_don is not None else 1
+        natures = (
+            "Kind & Calm",
+            "Sarcastic but Helpful",
+            "Annoyed if Called Late, Still Helps",
+            "Rude on Phone, Punctual at Hospital",
+            "Cheerful & Supportive",
+            "Direct & No-Nonsense",
+            "Quiet & Dependable",
+            "Impatient with Traffic, Generous",
+        )
+        bios = (
+            "Local IT engineer working near the metro corridor; keeps ID ready for trauma calls.",
+            "Postgraduate researcher who donates whole blood regularly at verified blood banks.",
+            "Small business owner nearby; prefers clear hospital ward instructions before leaving.",
+            "Fitness trainer with steady hemoglobin levels and quick two-wheeler commute.",
+            "Bank officer available during daytime and evening surgical emergencies.",
+            "Design consultant who volunteers for rare blood-group emergency requests.",
+        )
+        reviews = (
+            "Reached our hospital blood bank in 14 minutes and stayed calm throughout screening.",
+            "Made a couple of sarcastic jokes in the waiting area, but showed up fast and saved the day.",
+            "Sounded slightly annoyed at first call, yet arrived right on time and donated 1 pack.",
+            "Blunt and brief on the phone, but was the first donor to reach the ICU counter.",
+            "Very kind to our family and followed every hospital instruction patiently.",
+            "Reliable volunteer—kept us updated on traffic while riding to the hospital.",
+        )
+        ratings = (4.9, 4.6, 3.9, 4.1, 5.0, 4.5, 4.8, 4.3)
+        idx_mod = created_donors
         db.add(
             DonorProfile(
                 user_id=donor_user.id,
@@ -231,6 +260,15 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
                 last_donation_date=last_don,
                 deferred_until=deferred_until,
                 available=True,
+                city="Bengaluru",
+                contact_consent=True,
+                verified_donor=(days_since_don is not None),
+                verified_donations_count=ver_cnt,
+                packs_donated=packs_cnt,
+                availability_rating=ratings[idx_mod % len(ratings)],
+                donor_nature=natures[idx_mod % len(natures)],
+                bio=bios[idx_mod % len(bios)],
+                donor_review=reviews[idx_mod % len(reviews)],
             )
         )
         created_donors += 1
@@ -304,10 +342,12 @@ def generate_extra_demo_batch(
         dlat = rng.uniform(-0.026, 0.026)
         dlon = rng.uniform(-0.026, 0.026)
         days_ago = rng.choice([None, 135, 170, 220])
+        phone = generate_random_10digit_phone(db)
+
         u = User(
             name=f"{first} {last}",
             email=f"demo.donor.{token}@bloodmatch.org",
-            phone=_generate_demo_phone(db),
+            phone=phone,
             password_hash=shared_hash,
             role=UserRole.DONOR.value,
             is_active=True,
@@ -337,7 +377,7 @@ def generate_extra_demo_batch(
     for _ in range(request_count):
         token = uuid.uuid4().hex[:6]
         clinic_title = f"{rng.choice(_CLINIC_NAMES)} ({token[:3].upper()})"
-        phone = _generate_demo_phone(db)
+        phone = generate_random_10digit_phone(db)
 
         # Place banks outside 7 km (~9-12 km away) by default so user can test 7km bank miss -> 5km donor fallback,
         # unless include_nearby_bank=True

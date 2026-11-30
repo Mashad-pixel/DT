@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 from typing import Literal, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -13,6 +13,7 @@ from app.models import (
     BiologicalSex,
     BloodGroup,
     BloodRequest,
+    DonationRecord,
     DonorProfile,
     DonorResponse,
     DonorResponseStatus,
@@ -463,7 +464,7 @@ def ask_for_blood_public(
     payload: AskBloodPayload,
     db: Session = Depends(get_request_db),
 ) -> BloodRequestSummary:
-    from seed import _generate_demo_phone, _get_demo_hash
+    from seed import _get_demo_hash, generate_random_10digit_phone
 
     existing_hosp = db.scalar(
         select(Hospital).where(Hospital.name == payload.requester_name)
@@ -477,7 +478,7 @@ def ask_for_blood_public(
         token = uuid.uuid4().hex[:8]
         phone = payload.contact_phone
         if db.scalar(select(User.id).where(User.phone == phone)) is not None:
-            phone = _generate_demo_phone(db)
+            phone = generate_random_10digit_phone(db)
 
         hosp_user = User(
             name=payload.requester_name,
@@ -524,7 +525,7 @@ def register_donor_public(
     payload: QuickDonateRegisterPayload,
     db: Session = Depends(get_request_db),
 ) -> dict[str, object]:
-    from seed import _generate_demo_phone, _get_demo_hash
+    from seed import _get_demo_hash
 
     if db.scalar(select(User.id).where(User.phone == payload.phone)) is not None:
         raise HTTPException(
@@ -725,14 +726,11 @@ def donate_to_request_public(
     summary="Seed initial demo dataset or generate an extra batch of fake donors and blood requests",
 )
 def generate_demo_data_endpoint(
-    request: Request,
     payload: DemoGeneratePayload = DemoGeneratePayload(),
     db: Session = Depends(get_request_db),
 ) -> dict[str, object]:
     from seed import generate_extra_demo_batch, seed_demo_dataset
 
-    if request.app.state.settings.app_env == "production":
-        raise HTTPException(status_code=404, detail="Not found.")
     if payload.mode == "ensure":
         return seed_demo_dataset(db)
     return generate_extra_demo_batch(
@@ -872,7 +870,7 @@ def emergency_contact_donor(
     payload: EmergencyContactDonorPayload,
     db: Session = Depends(get_request_db),
 ) -> dict[str, object]:
-    from seed import _generate_demo_phone, _get_demo_hash
+    from seed import _get_demo_hash, generate_random_10digit_phone
 
     donor = db.scalar(
         select(DonorProfile)
@@ -881,10 +879,10 @@ def emergency_contact_donor(
     )
     if donor is None:
         raise HTTPException(status_code=404, detail="Selected donor not found.")
-    if donor.user.phone.startswith("+91000"):
+    if not donor.available:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This is a demo donor. Demo contact numbers cannot receive calls or WhatsApp messages.",
+            status_code=409,
+            detail="This donor is currently marked unavailable.",
         )
     if not can_donate(donor.blood_group, payload.blood_group.value):
         raise HTTPException(
@@ -906,7 +904,7 @@ def emergency_contact_donor(
         token = uuid.uuid4().hex[:8]
         phone = payload.contact_phone
         if db.scalar(select(User.id).where(User.phone == phone)) is not None:
-            phone = _generate_demo_phone(db)
+            phone = generate_random_10digit_phone(db)
 
         h_user = User(
             name=payload.requester_name,
@@ -950,6 +948,8 @@ def emergency_contact_donor(
         latitude=payload.latitude,
         longitude=payload.longitude,
         status=RequestStatus.OPEN.value,
+        patient_name=payload.requester_name,
+        contact_phone=payload.contact_phone,
         patient_age=payload.patient_age,
         patient_sex=payload.patient_sex.value,
         message_text=generated_msg,
@@ -1025,12 +1025,15 @@ def get_emergency_request_session(
         and target_resp.status == DonorResponseStatus.ACCEPTED.value
     )
 
+    requester_display_name = req.patient_name or req.hospital.name
+    requester_display_phone = req.contact_phone or req.hospital.user.phone
+
     shared_locations = None
     if sharing_live and target_resp is not None:
         d_prof = target_resp.donor
         shared_locations = {
             "requester": {
-                "name": req.hospital.name,
+                "name": requester_display_name,
                 "latitude": req.latitude,
                 "longitude": req.longitude,
             },
@@ -1054,8 +1057,8 @@ def get_emergency_request_session(
 
     return {
         "request_id": req.id,
-        "requester_name": req.hospital.name,
-        "requester_phone": req.hospital.user.phone,
+        "requester_name": requester_display_name,
+        "requester_phone": requester_display_phone,
         "blood_group": req.blood_group,
         "units_needed": req.units_needed,
         "units_fulfilled": req.units_fulfilled,
@@ -1114,13 +1117,58 @@ def record_donor_decision(
                 status_code=409,
                 detail="This blood request is already closed or fulfilled.",
             )
+        if not can_donate(donor.blood_group, req.blood_group):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Donor blood group ({donor.blood_group}) is not compatible "
+                    f"with requested group ({req.blood_group})."
+                ),
+            )
         resp.status = DonorResponseStatus.ACCEPTED.value
         resp.responded_at = now
         req.location_sharing_active = True
+        req.tracking_stage = "Donation Coordinated"
+        if req.requester_user_id:
+            from app.models import UserNotification
+
+            db.add(
+                UserNotification(
+                    user_id=req.requester_user_id,
+                    request_id=req.id,
+                    title="Donor Accepted Your Emergency Blood Need!",
+                    message=(
+                        f"{donor.user.name} ({donor.blood_group}) clicked ACCEPT on your request. "
+                        "Live coordination and route ETA are now active."
+                    ),
+                )
+            )
     else:
         resp.status = DonorResponseStatus.DECLINED.value
         resp.responded_at = now
-        req.location_sharing_active = False
+        db.flush()
+        other_accepted = db.scalar(
+            select(DonorResponse.id).where(
+                DonorResponse.request_id == req.id,
+                DonorResponse.donor_id != donor.id,
+                DonorResponse.status == DonorResponseStatus.ACCEPTED.value,
+            )
+        )
+        if other_accepted is None:
+            req.location_sharing_active = False
+        if req.requester_user_id:
+            from app.models import UserNotification
+
+            db.add(
+                UserNotification(
+                    user_id=req.requester_user_id,
+                    request_id=req.id,
+                    title="Donor Declined Emergency Request",
+                    message=(
+                        f"{donor.user.name} could not accept right now. Please contact the next nearby donor."
+                    ),
+                )
+            )
 
     db.commit()
     return get_emergency_request_session(req.id, donor_id=donor.id, db=db)
@@ -1135,13 +1183,53 @@ def complete_blood_accepted(
     payload: BloodAcceptedCompletePayload,
     db: Session = Depends(get_request_db),
 ) -> dict[str, object]:
-    req = db.get(BloodRequest, payload.request_id)
+    req = db.scalar(
+        select(BloodRequest)
+        .options(
+            joinedload(BloodRequest.hospital),
+            joinedload(BloodRequest.donor_responses),
+        )
+        .where(BloodRequest.id == payload.request_id)
+    )
     if req is None:
         raise HTTPException(status_code=404, detail="Emergency request not found.")
 
     req.location_sharing_active = False
     req.units_fulfilled = req.units_needed
     req.status = RequestStatus.FULFILLED.value
+    req.tracking_stage = "Request Fulfilled"
+
+    hosp_name = req.hospital_name_manual or (
+        req.hospital.name if req.hospital else "Verified Hospital"
+    )
+    for resp in req.donor_responses:
+        if resp.status == DonorResponseStatus.ACCEPTED.value:
+            already_logged = db.scalar(
+                select(DonationRecord.id).where(
+                    DonationRecord.donor_id == resp.donor_id,
+                    DonationRecord.request_id == req.id,
+                )
+            )
+            if already_logged is None:
+                donor = db.get(DonorProfile, resp.donor_id)
+                if donor is not None:
+                    donor.verified_donations_count = (
+                        donor.verified_donations_count or 0
+                    ) + 1
+                    donor.packs_donated = (donor.packs_donated or 0) + 1
+                    donor.verified_donor = True
+                    donor.last_donation_date = date.today()
+                    db.add(
+                        DonationRecord(
+                            donor_id=donor.id,
+                            request_id=req.id,
+                            hospital_name=hosp_name,
+                            units_donated=1,
+                            donated_on=date.today(),
+                            verified=True,
+                        )
+                    )
+
     db.commit()
 
     return {

@@ -147,7 +147,7 @@ def _pick_nearest_suggested_hospital(
     longitude: float,
 ) -> Hospital:
     """Automatically pick the nearest active hospital/blood bank (creating a local verified bank if DB is empty)."""
-    from seed import _get_demo_hash
+    from seed import _get_demo_hash, generate_random_10digit_phone
 
     hospitals = list(
         db.scalars(
@@ -166,10 +166,11 @@ def _pick_nearest_suggested_hospital(
         return hospitals[0]
 
     tok = uuid.uuid4().hex[:8]
+    rand_phone = generate_random_10digit_phone(db)
     h_user = User(
-        name="Redobin Regional Blood Bank",
-        email=f"autobank.{tok}@redobin.local",
-        phone=f"+9188{uuid.uuid4().int % 100000000:08d}",
+        name="Redoin Regional Blood Bank",
+        email=f"autobank.{tok}@redoin.local",
+        phone=rand_phone,
         password_hash=_get_demo_hash(),
         role=UserRole.HOSPITAL.value,
         is_active=True,
@@ -178,13 +179,13 @@ def _pick_nearest_suggested_hospital(
     db.flush()
     hosp = Hospital(
         user_id=h_user.id,
-        name="Redobin Regional Blood Bank",
+        name="Redoin Regional Blood Bank",
         latitude=round(latitude + 0.008, 5),
         longitude=round(longitude + 0.008, 5),
         verified=True,
         address="Nearest Emergency Trauma & Blood Center",
         city="India",
-        contact_phone="+919800011223",
+        contact_phone=rand_phone,
     )
     db.add(hosp)
     db.flush()
@@ -372,9 +373,6 @@ class DonorSectionRegisterPayload(BaseModel):
         return normalize_india_mobile(v) if v is not None else None
 
 
-TEST_WHATSAPP_INDIA_DIGITS = "918971371152"
-
-
 class WhatsAppContactPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -385,6 +383,8 @@ class WhatsAppContactPayload(BaseModel):
     patient_age: Optional[int] = Field(default=None, ge=0, le=120)
     hospital_name: str = Field(default="Emergency Care Center", max_length=200)
     hospital_location: str = Field(default="Local Medical Area", max_length=300)
+    latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
     origin_url: Optional[str] = Field(default=None, max_length=300)
 
 
@@ -790,7 +790,7 @@ def submit_detailed_emergency_request(
     current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_request_db),
 ) -> dict[str, object]:
-    from seed import _get_demo_hash
+    from seed import _get_demo_hash, generate_random_10digit_phone
 
     _expire_overdue_requests(db)
     donor_self = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
@@ -838,8 +838,8 @@ def submit_detailed_emergency_request(
             tok = uuid.uuid4().hex[:8]
             h_user = User(
                 name=cleaned_manual,
-                email=f"facility.{tok}@redobin.local",
-                phone=f"+9187{uuid.uuid4().int % 100000000:08d}",
+                email=f"facility.{tok}@redoin.local",
+                phone=generate_random_10digit_phone(db),
                 password_hash=_get_demo_hash(),
                 role=UserRole.HOSPITAL.value,
                 is_active=True,
@@ -1289,6 +1289,19 @@ def build_whatsapp_coordination_link(
             status_code=403,
             detail="This donor has disabled external contact sharing.",
         )
+    if not donor.available:
+        raise HTTPException(
+            status_code=409,
+            detail="This donor is currently unavailable.",
+        )
+    if not can_donate(donor.blood_group, payload.blood_group.value):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Donor blood group {donor.blood_group} is not compatible with "
+                f"recipient group {payload.blood_group.value}."
+            ),
+        )
 
     donor.times_contacted = (donor.times_contacted or 0) + 1
 
@@ -1298,11 +1311,17 @@ def build_whatsapp_coordination_link(
 
     # Ensure an active BloodRequest + DonorResponse always exist so the donor gets Accept / Reject buttons
     if req is None:
-        hosp = _pick_nearest_suggested_hospital(
-            db,
-            current_user.latitude if current_user.latitude is not None else donor.latitude,
-            current_user.longitude if current_user.longitude is not None else donor.longitude,
+        req_lat = (
+            payload.latitude
+            if payload.latitude is not None
+            else (current_user.latitude if current_user.latitude is not None else donor.latitude)
         )
+        req_lon = (
+            payload.longitude
+            if payload.longitude is not None
+            else (current_user.longitude if current_user.longitude is not None else donor.longitude)
+        )
+        hosp = _pick_nearest_suggested_hospital(db, req_lat, req_lon)
         req_code = f"REQ-{date.today().year}-{secrets.randbelow(9000) + 1000}"
         p_age = payload.patient_age if payload.patient_age is not None else (current_user.age or 24)
         p_gender = current_user.gender if current_user.gender in ("male", "female") else "male"
@@ -1323,8 +1342,8 @@ def build_whatsapp_coordination_link(
             units_fulfilled=0,
             urgency=RequestUrgency.CRITICAL.value,
             radius_km=5.0,
-            latitude=hosp.latitude,
-            longitude=hosp.longitude,
+            latitude=req_lat,
+            longitude=req_lon,
             status=RequestStatus.OPEN.value,
             hospital_name_manual=payload.hospital_name,
             hospital_address=payload.hospital_location,
@@ -1361,8 +1380,8 @@ def build_whatsapp_coordination_link(
     db.commit()
     db.refresh(req)
 
-    # Test routing requested: send every donor WhatsApp message to +91 8971371152
-    digits = TEST_WHATSAPP_INDIA_DIGITS
+    donor_10 = extract_india_10_digits(donor.user.phone)
+    digits = f"91{donor_10}" if len(donor_10) == 10 else "".join(ch for ch in donor.user.phone if ch.isdigit())
 
     clean_origin = (payload.origin_url or "https://dt-o98x.onrender.com").rstrip("/")
     respond_url = f"{clean_origin}/?respond={req.id}&donor={donor.id}"
@@ -1389,7 +1408,7 @@ def build_whatsapp_coordination_link(
     wa_url = f"https://wa.me/{digits}?text={quote(message)}"
     return {
         "whatsapp_url": wa_url,
-        "target_whatsapp_number": "+918971371152",
+        "target_whatsapp_number": f"+{digits}",
         "request_id": req.id,
         "donor_id": donor.id,
         "respond_url": respond_url,
@@ -1642,9 +1661,15 @@ def donor_respond_to_emergency(
         db.add(resp)
 
     if action == "accept":
+        if not can_donate(donor.blood_group, req.blood_group):
+            raise HTTPException(
+                status_code=400,
+                detail="Your blood group is not compatible with this request.",
+            )
         resp.status = DonorResponseStatus.ACCEPTED.value
         resp.responded_at = now
         req.tracking_stage = "Donation Coordinated"
+        req.location_sharing_active = True
         if req.requester_user_id:
             db.add(
                 UserNotification(
@@ -1653,16 +1678,30 @@ def donor_respond_to_emergency(
                     title="A Donor Accepted Your Emergency Request!",
                     message=(
                         f"{current_user.name} ({donor.blood_group}) offered to help with "
-                        f"request {req.request_code or req.id}. Please coordinate hospital screening."
+                        f"request {req.request_code or req.id}. Live location coordination is active."
                     ),
                 )
             )
     else:
         resp.status = DonorResponseStatus.DECLINED.value
         resp.responded_at = now
+        other_accepted = db.scalar(
+            select(DonorResponse.id).where(
+                DonorResponse.request_id == req.id,
+                DonorResponse.donor_id != donor.id,
+                DonorResponse.status == DonorResponseStatus.ACCEPTED.value,
+            )
+        )
+        if other_accepted is None:
+            req.location_sharing_active = False
 
     db.commit()
-    return {"request_id": req.id, "my_status": resp.status, "tracking_stage": req.tracking_stage}
+    return {
+        "request_id": req.id,
+        "my_status": resp.status,
+        "tracking_stage": req.tracking_stage,
+        "location_sharing_active": req.location_sharing_active,
+    }
 
 
 # ---------------------------------------------------------------------------

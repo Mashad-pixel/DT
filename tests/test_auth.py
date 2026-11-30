@@ -89,7 +89,7 @@ def _register_payload(
     *,
     name: str = "Aarav Sharma",
     email: str = "aarav@example.com",
-    phone: str = "+919876543210",
+    phone: str = "+917348261905",
     password: str = VALID_PASSWORD,
     confirm_password: str = VALID_PASSWORD,
     role: str = "donor",
@@ -116,7 +116,7 @@ def test_successful_donor_registration_and_password_hashing(auth_app) -> None:
             json=_register_payload(
                 name="  Priya   Menon  ",
                 email="  Priya.Menon@Example.COM ",
-                phone="+91 98765-43210",
+                phone="+91 73482-61905",
                 role="donor",
             ),
         )
@@ -124,7 +124,7 @@ def test_successful_donor_registration_and_password_hashing(auth_app) -> None:
         body = res.json()
         assert body["name"] == "Priya Menon"
         assert body["email"] == "priya.menon@example.com"
-        assert body["phone"] == "+919876543210"
+        assert body["phone"] == "+917348261905"
         assert body["role"] == "donor"
         assert body["is_active"] is True
         assert "password" not in body

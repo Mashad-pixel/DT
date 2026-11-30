@@ -35,7 +35,7 @@ def _make_user(
     *,
     name: str = "Test User",
     email: str = "user@example.com",
-    phone: str = "+919876543210",
+    phone: str = "+917348261905",
     role: str = UserRole.DONOR.value,
 ) -> User:
     return User(

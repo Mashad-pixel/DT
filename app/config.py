@@ -24,6 +24,22 @@ _FORBIDDEN_SECRET_PLACEHOLDERS: frozenset[str] = frozenset(
 )
 
 
+def _load_or_create_local_secret_key() -> str:
+    """Persist a local cryptographic JWT secret in data/.jwt_secret so 24h+ sessions survive restarts."""
+    secret_file = PROJECT_ROOT / "data" / ".jwt_secret"
+    try:
+        if secret_file.is_file():
+            existing = secret_file.read_text(encoding="utf-8").strip()
+            if len(existing) >= 32 and existing.lower() not in _FORBIDDEN_SECRET_PLACEHOLDERS:
+                return existing
+        secret_file.parent.mkdir(parents=True, exist_ok=True)
+        generated = secrets.token_urlsafe(48)
+        secret_file.write_text(generated, encoding="utf-8")
+        return generated
+    except OSError:
+        return secrets.token_urlsafe(48)
+
+
 class Settings(BaseSettings):
     """Local application and security settings for Blood Donor Match."""
 
@@ -37,11 +53,11 @@ class Settings(BaseSettings):
 
     database_path: Path = PROJECT_ROOT / DEFAULT_DB_RELATIVE_PATH
 
-    # JWT & authentication configuration (must come from .env in persistent deployments;
-    # ephemeral cryptographic fallback is generated per-process only if unset in dev/test).
-    secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(48))
+    # JWT & authentication configuration (persisted locally in data/.jwt_secret when unset in .env
+    # so 24h+ browser sessions stay valid across laptop/server restarts).
+    secret_key: str = Field(default_factory=_load_or_create_local_secret_key)
     jwt_algorithm: Literal["HS256"] = "HS256"
-    access_token_expire_minutes: int = Field(default=30, ge=1, le=1440)
+    access_token_expire_minutes: int = Field(default=2880, ge=1, le=10080)
 
     # Account lockout & login rate-limiting configuration
     max_failed_login_attempts: int = Field(default=5, ge=2, le=20)

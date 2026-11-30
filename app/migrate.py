@@ -10,29 +10,59 @@ from app.database import Base, ensure_database_directory
 
 logger = logging.getLogger(__name__)
 
-# Additive column migrations for upgrading an existing Step 1 `users` table in-place
-_USER_ADDITIVE_COLUMNS: tuple[tuple[str, str], ...] = (
-    ("failed_login_attempts", "INTEGER NOT NULL DEFAULT 0"),
-    ("locked_until", "DATETIME"),
-    ("last_login_at", "DATETIME"),
-)
-
-_BLOOD_REQUEST_ADDITIVE_COLUMNS: tuple[tuple[str, str], ...] = (
-    ("patient_age", "INTEGER"),
-    ("patient_sex", "VARCHAR(10)"),
-    ("message_text", "VARCHAR(500)"),
-    ("location_sharing_active", "BOOLEAN NOT NULL DEFAULT 0"),
-)
+_TABLE_ADDITIVE_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
+    "users": (
+        ("failed_login_attempts", "INTEGER NOT NULL DEFAULT 0"),
+        ("locked_until", "DATETIME"),
+        ("last_login_at", "DATETIME"),
+        ("age", "INTEGER"),
+        ("gender", "VARCHAR(20)"),
+        ("blood_group", "VARCHAR(5)"),
+        ("city", "VARCHAR(100)"),
+        ("location_consent", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("latitude", "FLOAT"),
+        ("longitude", "FLOAT"),
+    ),
+    "donor_profiles": (
+        ("city", "VARCHAR(100)"),
+        ("contact_consent", "BOOLEAN NOT NULL DEFAULT 1"),
+        ("verified_donor", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("verified_donations_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("times_contacted", "INTEGER NOT NULL DEFAULT 0"),
+        ("bio", "VARCHAR(400)"),
+        ("packs_donated", "INTEGER NOT NULL DEFAULT 0"),
+        ("availability_rating", "FLOAT NOT NULL DEFAULT 4.7"),
+        ("donor_nature", "VARCHAR(80)"),
+        ("donor_review", "VARCHAR(400)"),
+    ),
+    "hospitals": (
+        ("address", "VARCHAR(300)"),
+        ("city", "VARCHAR(100)"),
+        ("contact_phone", "VARCHAR(30)"),
+    ),
+    "blood_requests": (
+        ("patient_age", "INTEGER"),
+        ("patient_sex", "VARCHAR(10)"),
+        ("message_text", "VARCHAR(500)"),
+        ("location_sharing_active", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("requester_user_id", "INTEGER"),
+        ("request_code", "VARCHAR(32)"),
+        ("patient_name", "VARCHAR(150)"),
+        ("hospital_name_manual", "VARCHAR(200)"),
+        ("hospital_address", "VARCHAR(300)"),
+        ("contact_phone", "VARCHAR(30)"),
+        ("emergency_description", "VARCHAR(1000)"),
+        ("required_at", "DATETIME"),
+        ("tracking_stage", "VARCHAR(40) NOT NULL DEFAULT 'Request Submitted'"),
+    ),
+}
 
 
 def run_migrations(
     target_engine: Engine | None = None,
     database_path: Path | None = None,
 ) -> list[str]:
-    """Apply non-destructive schema updates while preserving all existing SQLite rows.
-
-    Returns a list of human-readable migration actions applied during this run.
-    """
+    """Apply non-destructive schema updates while preserving all existing SQLite rows."""
     from app.database import engine as default_engine
     from app.models import SQLITE_INTEGRITY_TRIGGERS
 
@@ -51,33 +81,22 @@ def run_migrations(
         inspector = inspect(connection)
         existing_tables = set(inspector.get_table_names())
 
-        if "users" in existing_tables:
-            existing_user_cols = {col["name"] for col in inspector.get_columns("users")}
-            for col_name, col_ddl in _USER_ADDITIVE_COLUMNS:
-                if col_name not in existing_user_cols:
-                    connection.execute(
-                        text(f"ALTER TABLE users ADD COLUMN {col_name} {col_ddl}")
-                    )
-                    action = f"Added column users.{col_name}"
-                    applied_actions.append(action)
-                    logger.info(action)
-
-        if "blood_requests" in existing_tables:
-            existing_req_cols = {
-                col["name"] for col in inspector.get_columns("blood_requests")
-            }
-            for col_name, col_ddl in _BLOOD_REQUEST_ADDITIVE_COLUMNS:
-                if col_name not in existing_req_cols:
-                    connection.execute(
-                        text(
-                            f"ALTER TABLE blood_requests ADD COLUMN {col_name} {col_ddl}"
+        for table_name, columns_spec in _TABLE_ADDITIVE_COLUMNS.items():
+            if table_name in existing_tables:
+                existing_cols = {
+                    col["name"] for col in inspector.get_columns(table_name)
+                }
+                for col_name, col_ddl in columns_spec:
+                    if col_name not in existing_cols:
+                        connection.execute(
+                            text(
+                                f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"
+                            )
                         )
-                    )
-                    action = f"Added column blood_requests.{col_name}"
-                    applied_actions.append(action)
-                    logger.info(action)
+                        action = f"Added column {table_name}.{col_name}"
+                        applied_actions.append(action)
+                        logger.info(action)
 
-        # Create any new tables/indexes (e.g., `auth_sessions`) without dropping existing tables
         before_tables = existing_tables
         Base.metadata.create_all(bind=connection)
 
@@ -87,7 +106,6 @@ def run_migrations(
             applied_actions.append(action)
             logger.info(action)
 
-        # Ensure all SQLite triggers exist even when tables pre-existed from Step 1
         if active_engine.dialect.name == "sqlite":
             for trigger_sql in SQLITE_INTEGRITY_TRIGGERS:
                 connection.execute(text(trigger_sql))
@@ -99,7 +117,11 @@ if __name__ == "__main__":
     from app.database import engine as app_engine
     from app.migrate import run_migrations as execute_migrations
 
-    target_file = Path(app_engine.url.database).resolve() if app_engine.url.database else get_settings().database_path
+    target_file = (
+        Path(app_engine.url.database).resolve()
+        if app_engine.url.database
+        else get_settings().database_path
+    )
     actions = execute_migrations(target_engine=app_engine, database_path=target_file)
     if actions:
         print(f"Applied {len(actions)} migration(s) to {target_file}:")
