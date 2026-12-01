@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+import asyncio
 import logging
 from typing import Any
 
@@ -112,6 +113,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         application.state.engine = app_engine
         application.state.session_factory = app_session_factory
         application.state.login_rate_limiter = login_rate_limiter
+        demo_seed_task: asyncio.Task[None] | None = None
 
         try:
             init_db(
@@ -119,13 +121,25 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                 database_path=active_settings.database_path,
             )
             if active_settings.app_env != "testing":
-                from seed import seed_demo_dataset
+                def seed_demo_database() -> None:
+                    from seed import seed_demo_dataset
 
-                with app_session_factory() as seed_session:
-                    user_count = seed_session.scalar(select(func.count()).select_from(User))
-                    if user_count == 0:
-                        seed_demo_dataset(seed_session)
-                        logger.info("Initialized demo dataset on empty database.")
+                    try:
+                        with app_session_factory() as seed_session:
+                            user_count = seed_session.scalar(
+                                select(func.count()).select_from(User)
+                            )
+                            if user_count == 0:
+                                seed_demo_dataset(seed_session)
+                                logger.info("Initialized demo dataset on empty database.")
+                    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+                        logger.exception("Background demo dataset initialization failed.")
+
+                demo_seed_task = asyncio.create_task(
+                    asyncio.to_thread(seed_demo_database),
+                    name="demo-dataset-seed",
+                )
+                application.state.demo_seed_task = demo_seed_task
         except DatabaseInitializationError as exc:
             logger.error("Application startup aborted: %s", exc)
             app_engine.dispose()
@@ -134,6 +148,12 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            if demo_seed_task is not None and not demo_seed_task.done():
+                demo_seed_task.cancel()
+                try:
+                    await demo_seed_task
+                except asyncio.CancelledError:
+                    pass
             app_engine.dispose()
             logger.info("SQLite database connections closed cleanly.")
 
