@@ -57,6 +57,11 @@
     suggestedIndex: 0,
     selectedRadiusKm: 5,
     activeEmergencyContext: null,
+    packsTouched: false,
+    packGuidance: null,
+    packGuidanceSeq: 0,
+    packGuidanceTimer: null,
+    litersPerPack: 0.45,
     donorDashboardCache: null,
     dashboardSnapshot: null,
     myRequestsSnapshot: null,
@@ -1540,6 +1545,8 @@
           req.latitude +
           '" data-lon="' +
           req.longitude +
+          '" data-desc="' +
+          escapeHtml(req.emergency_description || "") +
           '">Find Compatible Donors</button>' +
           "  </div>" +
           "</article>"
@@ -1560,6 +1567,7 @@
           hospital_location: b.getAttribute("data-loc"),
           latitude: Number(b.getAttribute("data-lat")) || state.coords.latitude,
           longitude: Number(b.getAttribute("data-lon")) || state.coords.longitude,
+          emergency_description: b.getAttribute("data-desc") || "",
         };
         if ($("fd-blood-group")) {
           $("fd-blood-group").value = state.activeEmergencyContext.blood_group;
@@ -1653,9 +1661,94 @@
     return state.suggestedHospitals[state.suggestedIndex % state.suggestedHospitals.length];
   }
 
+  function readEmergencyDescription() {
+    const el = $("er-description");
+    return el ? el.value.trim() : "";
+  }
+
+  function readEmergencyPacks() {
+    return Number(($("er-units") || {}).value) || 2;
+  }
+
+  function updateLitersDisplay() {
+    const litersEl = $("er-liters-text");
+    if (!litersEl) return;
+    const packs = readEmergencyPacks();
+    const perPack = Number(state.litersPerPack) || 0.45;
+    litersEl.textContent =
+      "Total: " +
+      packs +
+      " pack(s) = about " +
+      (packs * perPack).toFixed(2) +
+      " L of blood (1 pack is about " +
+      perPack.toFixed(2) +
+      " L).";
+  }
+
+  function updateDescriptionCounter() {
+    const el = $("er-description");
+    const counter = $("er-description-count");
+    if (el && counter) counter.textContent = String(el.value.length);
+  }
+
+  function setEmergencyPacks(nextValue, direction) {
+    const clamped = Math.max(1, Math.min(50, Number(nextValue) || 1));
+    setStepperValue("er-units", "er-packs-display", clamped, direction || 0);
+  }
+
+  function renderPackSuggestion(g) {
+    const box = $("er-pack-suggestion");
+    const text = $("er-pack-suggestion-text");
+    if (!box || !text) return;
+    text.textContent =
+      "Suggested: " +
+      g.suggested_packs +
+      " pack(s), about " +
+      Number(g.suggested_liters).toFixed(2) +
+      " L. " +
+      g.reason +
+      " You can change the number of packs below. The doctor makes the final decision.";
+    box.classList.remove("hidden");
+  }
+
+  function hidePackSuggestion() {
+    const box = $("er-pack-suggestion");
+    if (box) box.classList.add("hidden");
+    state.packGuidance = null;
+  }
+
+  async function refreshPackGuidance() {
+    const description = readEmergencyDescription();
+    const seq = ++state.packGuidanceSeq;
+
+    if (description.length < 3) {
+      hidePackSuggestion();
+      if (!state.packsTouched) setEmergencyPacks(2, 0);
+      refreshEmergencyAutoPreview();
+      return;
+    }
+
+    try {
+      const guidance = await apiFetch(
+        "/api/platform/pack-guidance?description=" + encodeURIComponent(description)
+      );
+      if (seq !== state.packGuidanceSeq) return; // a newer description was typed meanwhile
+      state.packGuidance = guidance;
+      if (Number(guidance.liters_per_pack) > 0) {
+        state.litersPerPack = Number(guidance.liters_per_pack);
+      }
+      renderPackSuggestion(guidance);
+      if (!state.packsTouched) setEmergencyPacks(guidance.suggested_packs, 0);
+    } catch (_e) {
+      if (seq !== state.packGuidanceSeq) return;
+      hidePackSuggestion();
+    }
+    refreshEmergencyAutoPreview();
+  }
+
   function refreshEmergencyAutoPreview() {
     const u = state.user || {};
-    const packs = Number(($("er-units") || {}).value) || 2;
+    const packs = readEmergencyPacks();
     const hosp = currentSuggestedHospital();
     const hospName = hosp ? hosp.name : "Nearest Verified Blood Bank";
     const hospMeta = hosp
@@ -1669,6 +1762,8 @@
     const ageVal = u.age || 24;
     const bgVal = u.blood_group || "O+";
     const tenDigits = sanitizeIndia10Digits(u.phone_digits || u.phone);
+    const perPack = Number(state.litersPerPack) || 0.45;
+    const reason = readEmergencyDescription();
 
     const previewEl = $("er-auto-description-preview");
     if (previewEl) {
@@ -1680,14 +1775,19 @@
         genderLabel +
         ") urgently requires " +
         packs +
-        " pack(s) of " +
+        " pack(s) (about " +
+        (packs * perPack).toFixed(2) +
+        " L) of " +
         bgVal +
         " blood at " +
         hospName +
         " (+91 " +
         tenDigits +
-        ").";
+        ").\n" +
+        "Reason / how it happened: " +
+        (reason || "(not entered yet)");
     }
+    updateLitersDisplay();
   }
 
   async function prepareEmergencyRequestView() {
@@ -1732,6 +1832,7 @@
       max: 50,
       defaultVal: 2,
       onChange: function () {
+        state.packsTouched = true;
         refreshEmergencyAutoPreview();
       },
     });
@@ -1807,10 +1908,41 @@
       });
     }
 
+    const descEl = $("er-description");
+    if (descEl) {
+      descEl.addEventListener("input", function () {
+        updateDescriptionCounter();
+        refreshEmergencyAutoPreview();
+        clearTimeout(state.packGuidanceTimer);
+        state.packGuidanceTimer = setTimeout(refreshPackGuidance, 350);
+      });
+    }
+
+    if ($("btn-er-apply-suggestion")) {
+      $("btn-er-apply-suggestion").addEventListener("click", function () {
+        if (!state.packGuidance) return;
+        setEmergencyPacks(state.packGuidance.suggested_packs, 0);
+        refreshEmergencyAutoPreview();
+      });
+    }
+
+    updateDescriptionCounter();
+    updateLitersDisplay();
+
     const erForm = $("form-emergency-detailed");
     if (erForm) {
       erForm.addEventListener("submit", async function (ev) {
         ev.preventDefault();
+        const description = readEmergencyDescription();
+        if (description.length < 10) {
+          showToast(
+            "Please say why blood is needed and how it happened (at least 10 characters).",
+            "error"
+          );
+          if ($("er-description")) $("er-description").focus();
+          return;
+        }
+
         const hosp = currentSuggestedHospital();
         const lat = hosp ? hosp.latitude : state.coords.latitude;
         const lon = hosp ? hosp.longitude : state.coords.longitude;
@@ -1819,10 +1951,11 @@
           const res = await apiFetch("/api/platform/emergency-requests", {
             method: "POST",
             body: {
-              units_needed: Number($("er-units").value) || 2,
+              units_needed: readEmergencyPacks(),
               hospital_id: hosp ? hosp.id : null,
               latitude: lat,
               longitude: lon,
+              emergency_description: description,
             },
           });
 
@@ -1836,6 +1969,7 @@
             hospital_location: created.hospital_location,
             latitude: created.latitude,
             longitude: created.longitude,
+            emergency_description: description,
           };
 
           const confCard = $("er-confirmation-card");
@@ -1929,6 +2063,8 @@
               req.latitude +
               '" data-lon="' +
               req.longitude +
+              '" data-desc="' +
+              escapeHtml(req.emergency_description || "") +
               '">Search Donors</button>' +
               '  <button type="button" class="btn btn-outline btn-sm js-stage-upd" data-id="' +
               req.id +
@@ -2004,6 +2140,7 @@
             hospital_location: b.getAttribute("data-loc"),
             latitude: Number(b.getAttribute("data-lat")) || state.coords.latitude,
             longitude: Number(b.getAttribute("data-lon")) || state.coords.longitude,
+            emergency_description: b.getAttribute("data-desc") || "",
           };
           if ($("fd-blood-group")) {
             $("fd-blood-group").value = state.activeEmergencyContext.blood_group;
@@ -2427,6 +2564,15 @@
         const bg = this.getAttribute("data-bg") || "O+";
         const ctx = state.activeEmergencyContext || {};
         const nearestHosp = state.hospitalsCache[0];
+        const reasonText = String(ctx.emergency_description || "").trim();
+        if (!ctx.request_id || reasonText.length < 10) {
+          showToast(
+            "First fill in why blood is needed and how it happened on the Request Blood page. The donor receives it in the message.",
+            "error"
+          );
+          navigateTo("request-blood");
+          return;
+        }
 
         // Open tab synchronously inside user click gesture so browsers do not block WhatsApp
         let waWin = null;
@@ -2459,6 +2605,7 @@
                 (nearestHosp ? nearestHosp.address : (state.user && state.user.city) || "India"),
               latitude: ctx.latitude != null ? ctx.latitude : state.coords.latitude,
               longitude: ctx.longitude != null ? ctx.longitude : state.coords.longitude,
+              emergency_description: reasonText,
               origin_url: window.location.origin,
             },
           });

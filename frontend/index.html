@@ -692,6 +692,17 @@
 
             <form id="form-emergency-detailed">
               <div class="form-group">
+                <label for="er-description">Why do you need blood, and how did it happen? *</label>
+                <textarea id="er-description" rows="3" maxlength="300" required placeholder="e.g. Road accident near MG Road, broken leg with heavy bleeding. Surgery needed today."></textarea>
+                <p class="section-sub" style="font-size:0.8rem;margin:0.3rem 0 0;">This is sent to the donor when you message them. <span id="er-description-count">0</span>/300</p>
+              </div>
+
+              <div id="er-pack-suggestion" class="hidden" style="margin-bottom:0.9rem;padding:0.8rem 0.95rem;border-radius:var(--radius-lg);background:var(--accent);border:1px solid var(--accent-border);">
+                <p id="er-pack-suggestion-text" style="margin:0 0 0.5rem;font-size:0.9rem;"></p>
+                <button id="btn-er-apply-suggestion" type="button" class="btn btn-outline btn-sm">Use suggested packs</button>
+              </div>
+
+              <div class="form-group">
                 <label>Packs of Blood Needed</label>
                 <input id="er-units" type="hidden" value="2" />
                 <div class="count-stepper" role="group" aria-label="Packs of Blood Needed">
@@ -702,10 +713,11 @@
                   </div>
                   <button id="er-packs-inc" type="button" class="stepper-btn" aria-label="Increase Packs">+</button>
                 </div>
+                <p id="er-liters-text" class="section-sub" style="font-size:0.85rem;margin:0.4rem 0 0;"></p>
               </div>
 
               <div class="form-group">
-                <label>Auto-Generated Emergency Summary</label>
+                <label>Message the donor will receive (preview)</label>
                 <div id="er-auto-description-preview" class="summary-pre" style="margin:0.25rem 0 0;"></div>
               </div>
 

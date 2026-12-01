@@ -48,6 +48,7 @@ from app.services.compatibility import can_donate, compatible_donor_groups
 from app.services.eligibility import age_on, evaluate_donor
 from app.services.geo import haversine_km
 from app.services.matching import find_committed_donor_ids
+from app.services.pack_guidance import LITERS_PER_PACK, liters_for_packs, recommend_packs
 
 router = APIRouter(prefix="/api/platform", tags=["Blood Donation Platform"])
 
@@ -386,6 +387,7 @@ class WhatsAppContactPayload(BaseModel):
     latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
     longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
     origin_url: Optional[str] = Field(default=None, max_length=300)
+    emergency_description: Optional[str] = Field(default=None, max_length=300)
 
 
 class DonorReviewUpdatePayload(BaseModel):
@@ -880,13 +882,19 @@ def submit_detailed_emergency_request(
         else auto_description
     )
 
+    reason_line = (
+        f"Reason / how it happened: {payload.emergency_description.strip()}\n"
+        if payload.emergency_description and payload.emergency_description.strip()
+        else ""
+    )
     formatted_summary = (
         "URGENT BLOOD REQUIREMENT\n\n"
         f"Patient: {resolved_name}\n"
         f"Age: {resolved_age}\n"
         f"Gender: {gender_title}\n"
         f"Blood Group: {resolved_bg}\n"
-        f"Packs Required: {payload.units_needed}\n"
+        f"Packs Required: {payload.units_needed} (about {liters_for_packs(payload.units_needed):.2f} L)\n"
+        f"{reason_line}"
         f"Suggested Hospital: {hosp_label}\n"
         f"Location: {hosp_loc}\n"
         f"Contact: {resolved_phone}\n\n"
@@ -1196,7 +1204,7 @@ def find_nearby_donors_privacy_safe(
             if (d.packs_donated and d.packs_donated > 0)
             else max(int(d.verified_donations_count or 0), ((d.id % 6) + 1))
         )
-        liters_val = round(packs_cnt * 0.45, 2)
+        liters_val = round(packs_cnt * LITERS_PER_PACK, 2)
         rating_val = round(float(d.availability_rating or (4.1 + (d.id % 9) * 0.1)), 1)
         nature_val = d.donor_nature or _FALLBACK_NATURES[d.id % len(_FALLBACK_NATURES)]
         bio_val = d.bio or _FALLBACK_BIOS[d.id % len(_FALLBACK_BIOS)]
@@ -1271,6 +1279,20 @@ def submit_donor_review_and_nature(
     }
 
 
+@router.get("/pack-guidance", status_code=status.HTTP_200_OK)
+def get_pack_guidance(
+    description: str = Query(default="", max_length=1000),
+) -> dict[str, object]:
+    guidance = recommend_packs(description)
+    return {
+        "severity": guidance.severity,
+        "suggested_packs": guidance.packs,
+        "suggested_liters": liters_for_packs(guidance.packs),
+        "liters_per_pack": LITERS_PER_PACK,
+        "reason": guidance.reason,
+    }
+
+
 @router.post("/contact-whatsapp", status_code=status.HTTP_200_OK)
 def build_whatsapp_coordination_link(
     payload: WhatsAppContactPayload,
@@ -1304,6 +1326,7 @@ def build_whatsapp_coordination_link(
         )
 
     donor.times_contacted = (donor.times_contacted or 0) + 1
+    reason_text = (payload.emergency_description or "").strip() or None
 
     req: BloodRequest | None = None
     if payload.request_id is not None:
@@ -1330,6 +1353,8 @@ def build_whatsapp_coordination_link(
             f"{current_user.name} ({p_age} yrs, {g_label}) urgently needs "
             f"{payload.units_needed} pack(s) of {payload.blood_group.value} blood at {payload.hospital_name}."
         )
+        if reason_text:
+            short_msg = f"{short_msg} Reason: {reason_text}"
         req = BloodRequest(
             hospital_id=hosp.id,
             requester_user_id=current_user.id,
@@ -1391,11 +1416,16 @@ def build_whatsapp_coordination_link(
     p_age_val = payload.patient_age if payload.patient_age is not None else (req.patient_age or 24)
     p_gender_label = "Female" if (req.patient_sex or "male") == "female" else "Male"
 
+    reason_message_line = (
+        f"Reason / how it happened: {reason_text}\n" if reason_text else ""
+    )
     message = (
         "REDOIN EMERGENCY BLOOD NEED\n"
         f"Patient: {req.patient_name or current_user.name} ({p_age_val} yrs, {p_gender_label})\n"
-        f"Blood Needed: {payload.blood_group.value} ({payload.units_needed} pack(s))\n"
+        f"Blood Needed: {payload.blood_group.value} ({payload.units_needed} pack(s), "
+        f"about {liters_for_packs(payload.units_needed):.2f} L)\n"
         f"Hospital: {payload.hospital_name} ({payload.hospital_location})\n"
+        f"{reason_message_line}"
         f"Requester Contact: {current_user.phone}\n\n"
         "Tap below for ACCEPT or REJECT buttons:\n"
         f"{respond_url}\n\n"
