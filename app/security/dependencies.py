@@ -159,6 +159,23 @@ def get_current_auth_context(
     return AuthenticatedContext(user=user, auth_session=auth_session)
 
 
+def get_optional_current_user(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    db: Session = Depends(get_request_db),
+    settings: Settings = Depends(get_request_settings),
+) -> User | None:
+    """Return a validated user when a Bearer token is present, otherwise None."""
+    if credentials is None and not request.headers.get("Authorization"):
+        return None
+    return get_current_auth_context(
+        request=request,
+        credentials=credentials,
+        db=db,
+        settings=settings,
+    ).user
+
+
 def get_current_user(
     context: AuthenticatedContext = Depends(get_current_auth_context),
 ) -> User:
