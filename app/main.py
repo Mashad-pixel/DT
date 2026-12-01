@@ -235,10 +235,17 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     )
     def seed_demo_endpoint(
         request: Request,
-        if request.app.state.settings.app_env == "production" or not request.app.state.settings.enable_demo_data:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Demo data seeding is disabled.")
         db: Session = Depends(get_request_db),
     ) -> dict[str, object]:
+        if (
+            request.app.state.settings.app_env == "production"
+            or not request.app.state.settings.enable_demo_data
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Demo data seeding is disabled.",
+            )
+
         from seed import seed_demo_dataset
 
         return seed_demo_dataset(db)
