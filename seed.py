@@ -25,7 +25,9 @@ from app.services.request_service import create_urgent_request
 DEMO_PASSWORD = "DemoUser#2026"
 DEMO_HOSPITAL_EMAIL = "hospital@bloodmatch.org"
 DEMO_DONOR_EMAIL = "donor@bloodmatch.org"
+DEMO_PHONE = "+919036042601" 
 
+ # Use "9036042601" instead if your app does not expect "+91"
 _BASE_LAT = 12.9716
 _BASE_LON = 77.5946
 
@@ -110,14 +112,8 @@ _CACHED_DEMO_HASH: str | None = None
 
 
 def generate_random_10digit_phone(db: Session) -> str:
-    """Generate a unique random 10-digit Indian mobile number (+91 + 10 random digits)."""
-    while True:
-        first_digit = secrets.choice("6789")
-        tail_digits = f"{secrets.randbelow(1_000_000_000):09d}"
-        phone = f"+91{first_digit}{tail_digits}"
-        if db.scalar(select(User.id).where(User.phone == phone)) is None:
-            return phone
-
+    """Return the fixed demo phone number for all seeded users and hospitals."""
+    return DEMO_PHONE
 
 def _get_demo_hash() -> str:
     global _CACHED_DEMO_HASH
