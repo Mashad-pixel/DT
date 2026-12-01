@@ -1746,7 +1746,6 @@ def suggest_nearest_hospital(
     db: Session = Depends(get_request_db),
 ) -> dict[str, object]:
     """Automatically suggest the nearest hospital or blood bank for the user."""
-    db.commit()
     ranked = search_hospitals_and_blood_banks(
         q=None,
         latitude=latitude,
