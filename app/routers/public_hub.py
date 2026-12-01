@@ -1,5 +1,3 @@
-from app.models import BloodRequest, Hospital, DonorProfile, DonorResponse
-from app.security.dependencies import get_optional_current_user, get_request_settings
 """Interactive website hub router: Ask for Blood, Donate Blood, Search Nearest Donors, and Demo Generator."""
 
 from datetime import date, datetime, timezone
@@ -38,7 +36,11 @@ from app.schemas import (
     normalize_hospital_name,
     normalize_phone_number,
 )
-from app.security.dependencies import get_request_db
+from app.security.dependencies import (
+    get_optional_current_user,
+    get_request_db,
+    get_request_settings,
+)
 from app.services.compatibility import can_donate, compatible_donor_groups
 from app.services.eligibility import age_on, evaluate_donor
 from app.services.geo import haversine_km
