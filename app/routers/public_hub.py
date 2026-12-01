@@ -1,10 +1,12 @@
+from app.models import BloodRequest, Hospital, DonorProfile, DonorResponse
+from app.security.dependencies import get_optional_current_user, get_request_settings
 """Interactive website hub router: Ask for Blood, Donate Blood, Search Nearest Donors, and Demo Generator."""
 
 from datetime import date, datetime, timezone
 from typing import Literal, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -47,7 +49,80 @@ from app.services.matching import (
 )
 from app.services.request_service import create_urgent_request
 
-router = APIRouter(prefix="/api/hub", tags=["Interactive Website Hub"])
+
+async def _production_hub_guard(
+    request: Request,
+    current_user=Depends(get_optional_current_user),
+    settings=Depends(get_request_settings),
+    db: Session = Depends(get_request_db),
+) -> None:
+    """Restrict legacy hub endpoints and enforce participant checks in production."""
+    if settings.app_env != "production":
+        return
+    path = request.url.path.rstrip("/")
+    legacy_writes = (
+        "/ask-blood", "/donate-register", "/donate-fulfill",
+        "/emergency-contact-donor", "/generate-demo",
+    )
+    if request.method == "POST" and path.endswith(legacy_writes):
+        raise HTTPException(status_code=404, detail="This legacy public write route is disabled in production.")
+    if current_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sign in is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if "/request-session/" in path:
+        raw_id = request.path_params.get("request_id")
+        req = db.get(BloodRequest, int(raw_id)) if raw_id else None
+        if req is None:
+            raise HTTPException(status_code=404, detail="Emergency request not found.")
+        hospital = db.get(Hospital, req.hospital_id) if req.hospital_id else None
+        owner = (
+            current_user.role == "admin"
+            or req.requester_user_id == current_user.id
+            or (hospital is not None and hospital.user_id == current_user.id)
+        )
+        donor = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
+        assigned = bool(
+            donor and db.scalar(select(DonorResponse.id).where(
+                DonorResponse.request_id == req.id,
+                DonorResponse.donor_id == donor.id,
+            ))
+        )
+        if not (owner or assigned):
+            raise HTTPException(status_code=403, detail="You are not a participant in this emergency request.")
+    elif path.endswith("/donor-decision"):
+        try:
+            payload = await request.json()
+            donor_id = int(payload.get("donor_id"))
+        except (TypeError, ValueError, AttributeError):
+            raise HTTPException(status_code=422, detail="A valid donor ID is required.")
+        donor = db.get(DonorProfile, donor_id)
+        if donor is None or donor.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="A donor may respond only to their own invitation.")
+    elif path.endswith("/complete-blood-accepted"):
+        try:
+            payload = await request.json()
+            request_id = int(payload.get("request_id"))
+        except (TypeError, ValueError, AttributeError):
+            raise HTTPException(status_code=422, detail="A valid request ID is required.")
+        req = db.get(BloodRequest, request_id)
+        if req is None:
+            raise HTTPException(status_code=404, detail="Emergency request not found.")
+        hospital = db.get(Hospital, req.hospital_id) if req.hospital_id else None
+        owner = (
+            current_user.role == "admin"
+            or req.requester_user_id == current_user.id
+            or (hospital is not None and hospital.user_id == current_user.id)
+        )
+        if not owner:
+            raise HTTPException(status_code=403, detail="Only the requester or hospital can complete this request.")
+    elif request.method != "POST" or not path.endswith("/issues"):
+        if current_user.role != "admin":
+            raise HTTPException(status_code=403, detail="Administrator access is required for this legacy hub endpoint.")
+
+router = APIRouter(prefix="/api/hub", tags=["Interactive Website Hub"], dependencies=[Depends(_production_hub_guard)])
 
 
 class AskBloodPayload(BaseModel):

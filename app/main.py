@@ -120,7 +120,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                 target_engine=app_engine,
                 database_path=active_settings.database_path,
             )
-            if active_settings.app_env != "testing":
+            if active_settings.app_env == "development" and active_settings.enable_demo_data:
                 def seed_demo_database() -> None:
                     from seed import seed_demo_dataset
 
@@ -234,6 +234,9 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         summary="Idempotently initialize demo hospitals, 36 donors, and sample requests",
     )
     def seed_demo_endpoint(
+        request: Request,
+        if request.app.state.settings.app_env == "production" or not request.app.state.settings.enable_demo_data:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Demo data seeding is disabled.")
         db: Session = Depends(get_request_db),
     ) -> dict[str, object]:
         from seed import seed_demo_dataset

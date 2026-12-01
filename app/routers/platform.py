@@ -1746,7 +1746,6 @@ def suggest_nearest_hospital(
     db: Session = Depends(get_request_db),
 ) -> dict[str, object]:
     """Automatically suggest the nearest hospital or blood bank for the user."""
-    _pick_nearest_suggested_hospital(db, latitude, longitude)
     db.commit()
     ranked = search_hospitals_and_blood_banks(
         q=None,
@@ -1755,7 +1754,18 @@ def suggest_nearest_hospital(
         db=db,
     )
     return {
-        "suggested": ranked[0] if ranked else None,
+        "suggested": ranked[0] if ranked else {
+            "id": None,
+            "name": "Enter Hospital / Blood Bank",
+            "address": "No registered facility found nearby",
+            "city": "",
+            "contact_phone": None,
+            "distance_km": None,
+            "latitude": latitude,
+            "longitude": longitude,
+            "verified": False,
+            "directions_url": None,
+        },
         "alternatives": ranked[:6],
     }
 

@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     app_version: str = "0.2.0"
     app_env: Literal["development", "testing", "production"] = "development"
     debug: bool = False
+    # Seed sample users and records only in local development.
+    enable_demo_data: bool = True
 
     host: str = "127.0.0.1"
     port: int = 8000
