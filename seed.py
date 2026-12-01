@@ -110,8 +110,14 @@ _CACHED_DEMO_HASH: str | None = None
 
 
 def generate_random_10digit_phone(db: Session) -> str:
-    """Return the fixed demo phone number for all seeded users and hospitals."""
-    return DEMO_PHONE
+    """Return the fixed demo phone if available, otherwise a unique Indian mobile number."""
+    if db.scalar(select(User.id).where(User.phone == DEMO_PHONE)) is None:
+        return DEMO_PHONE
+
+    while True:
+        phone = f"+91{secrets.choice('6789')}{secrets.randbelow(1_000_000_000):09d}"
+        if db.scalar(select(User.id).where(User.phone == phone)) is None:
+            return phone
 
 def _get_demo_hash() -> str:
     global _CACHED_DEMO_HASH

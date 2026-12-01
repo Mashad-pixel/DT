@@ -9,7 +9,7 @@ import sys
 
 from fastapi.testclient import TestClient
 import pytest
-from sqlalchemy import Engine, inspect
+from sqlalchemy import Engine, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,7 @@ from app.models import (
     User,
     UserRole,
 )
+from seed import DEMO_PHONE, generate_random_10digit_phone
 
 
 def _make_user(
@@ -85,6 +86,23 @@ def _make_blood_request(hospital_id: int) -> BloodRequest:
         longitude=77.5990,
         status=RequestStatus.OPEN.value,
     )
+
+
+def test_demo_phone_is_preserved_and_subsequent_phones_are_unique(
+    db_session: Session,
+) -> None:
+    assert generate_random_10digit_phone(db_session) == DEMO_PHONE
+
+    db_session.add(_make_user(phone=DEMO_PHONE))
+    db_session.flush()
+
+    next_phone = generate_random_10digit_phone(db_session)
+    assert next_phone != DEMO_PHONE
+    assert len(next_phone) == 13
+    assert next_phone.startswith("+91")
+    assert db_session.scalar(
+        select(User.id).where(User.phone == next_phone)
+    ) is None
 
 
 # 1. Application initializes
