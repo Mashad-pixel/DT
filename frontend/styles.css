@@ -1623,3 +1623,369 @@ html[data-theme="dark"] .emergency-warning-banner {
 }
 
 
+
+/* ==========================================================================
+   REFINED FINISH & MOTION LAYER
+   Builds on the design tokens above, so light and dark themes both work.
+   Motion is decorative and is switched off for users who prefer reduced motion.
+   ========================================================================== */
+
+:root {
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --glow: rgba(198, 40, 40, 0.2);
+}
+
+html[data-theme="dark"] {
+  --glow: rgba(239, 83, 80, 0.26);
+}
+
+body {
+  isolation: isolate;
+  position: relative;
+}
+
+/* Soft blood-red light washing the background, instead of a flat colour */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 480px at 92% -8%, var(--glow), transparent 62%),
+    radial-gradient(720px 420px at -8% 108%, var(--glow), transparent 64%);
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.025em;
+}
+
+/* Frosted navigation bar */
+.navbar {
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  -webkit-backdrop-filter: saturate(1.4) blur(12px);
+  backdrop-filter: saturate(1.4) blur(12px);
+}
+
+/* Logo: the drop mark keeps a gentle heartbeat rhythm */
+.brand-logo {
+  animation: heartbeat 3.2s ease-in-out infinite;
+  transform-origin: center;
+}
+
+/* Cards and sections rise into place when a view opens */
+section[id^="view-"]:not(.hidden) {
+  animation: rise-in 0.55s var(--ease-out) backwards;
+}
+
+section[id^="view-"]:not(.hidden) .card,
+section[id^="view-"]:not(.hidden) .stat-card,
+section[id^="view-"]:not(.hidden) .action-hero-card {
+  animation: rise-in 0.6s var(--ease-out) backwards;
+}
+
+section[id^="view-"]:not(.hidden) .grid-2 > *:nth-child(2),
+section[id^="view-"]:not(.hidden) .grid-3 > *:nth-child(2),
+section[id^="view-"]:not(.hidden) .grid-3 > *:nth-child(3),
+section[id^="view-"]:not(.hidden) .grid-4 > *:nth-child(2),
+section[id^="view-"]:not(.hidden) .grid-4 > *:nth-child(3),
+section[id^="view-"]:not(.hidden) .grid-4 > *:nth-child(4) {
+  animation-delay: 0.08s;
+}
+
+section[id^="view-"]:not(.hidden) .grid-3 > *:nth-child(3),
+section[id^="view-"]:not(.hidden) .grid-4 > *:nth-child(3) {
+  animation-delay: 0.16s;
+}
+
+section[id^="view-"]:not(.hidden) .grid-4 > *:nth-child(4) {
+  animation-delay: 0.24s;
+}
+
+/* Cards: finer border, lift on hover */
+.card {
+  border-color: color-mix(in srgb, var(--border) 85%, transparent);
+}
+
+.card-hover {
+  cursor: pointer;
+}
+
+.card-hover:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-lg);
+}
+
+.card-hover:active {
+  transform: translateY(-1px) scale(0.99);
+}
+
+/* Buttons: press feedback and a light sheen on primary actions */
+.btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  letter-spacing: 0.01em;
+  transition: transform 0.18s var(--ease-out), box-shadow 0.25s var(--ease-out), background-color 0.2s ease, color 0.2s ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.btn-primary::after,
+.btn-success::after,
+.btn-whatsapp::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(115deg, transparent 32%, rgba(255, 255, 255, 0.28) 50%, transparent 68%);
+  transform: translateX(-120%);
+  transition: transform 0.7s var(--ease-out);
+}
+
+.btn-primary:hover:not(:disabled)::after,
+.btn-success:hover:not(:disabled)::after,
+.btn-whatsapp:hover:not(:disabled)::after {
+  transform: translateX(120%);
+}
+
+.btn-primary:hover:not(:disabled) {
+  box-shadow: 0 8px 22px rgba(198, 40, 40, 0.34);
+}
+
+.btn-whatsapp:hover:not(:disabled) {
+  box-shadow: 0 8px 22px rgba(29, 168, 81, 0.3);
+}
+
+/* Keyboard focus that is visible and on-brand */
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* Emergency card: a breathing glow draws the eye without shouting */
+.action-card-emergency {
+  position: relative;
+  overflow: hidden;
+  animation: emergency-breathe 3.6s ease-in-out infinite;
+}
+
+.action-card-emergency::before {
+  content: "";
+  position: absolute;
+  right: -40px;
+  top: -40px;
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.22), transparent 70%);
+  pointer-events: none;
+}
+
+.action-card-emergency .hero-icon-circle svg {
+  animation: heartbeat 1.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Heartbeat line drawn across the home banner */
+.welcome-banner {
+  position: relative;
+  overflow: hidden;
+}
+
+.heartbeat-line {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 52%;
+  height: 70px;
+  pointer-events: none;
+  opacity: 0.32;
+}
+
+.heartbeat-line path {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: heartbeat-draw 2.8s var(--ease-out) infinite;
+}
+
+/* Stat numbers ease in as their cards appear */
+.stat-number {
+  animation: rise-in 0.7s var(--ease-out) backwards;
+}
+
+/* Modal: fade the backdrop and pop the card in */
+.modal-overlay:not(.hidden) {
+  animation: fade-in 0.22s ease-out backwards;
+}
+
+.modal-overlay:not(.hidden) .modal-card {
+  animation: pop-in 0.34s var(--ease-spring) backwards;
+}
+
+/* Toasts slide in from the edge */
+.toast {
+  animation: toast-in 0.38s var(--ease-spring) backwards;
+}
+
+/* Delivery status shown after an emergency message is sent */
+.delivery-status {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: var(--radius-md);
+  font-size: 0.92rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.delivery-status-sent {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: var(--success-border);
+}
+
+.delivery-status-manual {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border-color: var(--border-strong);
+}
+
+.delivery-dot {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.delivery-status-sent .delivery-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: currentColor;
+  animation: ping 1.8s var(--ease-out) infinite;
+}
+
+/* Keyframes */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Lub-dub rhythm: two quick beats, then rest */
+@keyframes heartbeat {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  12% {
+    transform: scale(1.1);
+  }
+  24% {
+    transform: scale(1);
+  }
+  36% {
+    transform: scale(1.06);
+  }
+  48% {
+    transform: scale(1);
+  }
+}
+
+@keyframes heartbeat-draw {
+  0% {
+    stroke-dashoffset: 100;
+  }
+  55% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+
+@keyframes emergency-breathe {
+  0%,
+  100% {
+    box-shadow: 0 10px 28px rgba(198, 40, 40, 0.24);
+  }
+  50% {
+    box-shadow: 0 18px 44px rgba(198, 40, 40, 0.42);
+  }
+}
+
+@keyframes ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+/* Respect users who ask the system to reduce motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

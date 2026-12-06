@@ -193,7 +193,10 @@ def test_reason_and_litres_reach_the_donor_in_the_whatsapp_message(temp_db_path:
         message = wa.json()["prefilled_message"]
         assert f"Reason / how it happened: {reason}" in message
         assert "Blood Needed: A+ (2 pack(s), about 0.90 L)" in message
-        assert "ACCEPT NEED" in message and "REJECT NEED" in message
+        # The message carries no website links: tapping anything in it must not open the site.
+        assert "http" not in message
+        assert "respond=" not in message
+        assert wa.json()["delivery"] == "manual"  # no Cloud API credentials in tests
 
         # Without a reason the donor message simply has no reason line (backward compatible).
         wa_payload.pop("emergency_description")

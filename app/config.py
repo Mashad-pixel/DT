@@ -67,6 +67,21 @@ class Settings(BaseSettings):
     login_rate_limit_attempts: int = Field(default=10, ge=1, le=1000)
     login_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
 
+    # Public base URL of this deployment (for example https://your-app.onrender.com).
+    # Used only when the server must build an absolute link. Leave empty for local use.
+    public_base_url: str = ""
+
+    # WhatsApp Business Cloud API (Meta). Optional. When the access token and phone number ID are
+    # empty the app stays fully local and emergency messages are sent as manual click-to-chat links.
+    # Interactive Accept / Reject buttons exist only through this API, so they need these values.
+    whatsapp_access_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_app_secret: str = ""
+    whatsapp_verify_token: str = ""
+    whatsapp_api_version: str = "v21.0"
+    whatsapp_emergency_template: str = "blood_need_accept_reject"
+    whatsapp_template_language: str = "en"
+
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",

@@ -1,6 +1,7 @@
 """Secure Argon2 password hashing, verification, and strength enforcement via Passlib."""
 
 import re
+import secrets
 
 from passlib.context import CryptContext
 from passlib.exc import UnknownHashError
@@ -72,3 +73,8 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
 def verify_dummy_password() -> None:
     """Perform a constant-work dummy Argon2 verification when an email is not found."""
     _pwd_context.verify("DummyAttemptCandidate!00000", _DUMMY_ARGON2_HASH)
+
+
+def unusable_password_hash() -> str:
+    """Return an Argon2 hash of a random secret that nobody knows, for accounts that must not sign in."""
+    return _pwd_context.hash(secrets.token_urlsafe(48))

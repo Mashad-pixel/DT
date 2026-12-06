@@ -622,9 +622,9 @@ def test_platform_signup_10_field_request_tracking_find_donors_whatsapp_and_badg
         assert wa_res.status_code == 200
         wa_body = wa_res.json()
         assert wa_body["whatsapp_url"].startswith("https://wa.me/919870099887?text=")
-        assert f"/?respond={req_id}&donor={donor_id}" in wa_body["respond_url"]
-        assert "ACCEPT NEED" in wa_body["prefilled_message"]
-        assert "REJECT NEED" in wa_body["prefilled_message"]
+        assert wa_body["delivery"] == "manual"
+        assert "http" not in wa_body["prefilled_message"]
+        assert "respond_url" not in wa_body
 
         # 8. Donor accepts emergency request -> Requester marks Request Fulfilled -> Verified Badge earned
         resp_res = client.post(

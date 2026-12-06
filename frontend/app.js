@@ -2606,7 +2606,6 @@
               latitude: ctx.latitude != null ? ctx.latitude : state.coords.latitude,
               longitude: ctx.longitude != null ? ctx.longitude : state.coords.longitude,
               emergency_description: reasonText,
-              origin_url: window.location.origin,
             },
           });
 
@@ -2617,26 +2616,42 @@
             startLiveEtaCountdown(dObj);
           }
 
-          if (waWin && !waWin.closed) {
-            waWin.location.href = res.whatsapp_url;
+          const donorName = escapeHtml(res.donor_display_name);
+          const messagePreview = '<pre class="summary-pre">' + escapeHtml(res.prefilled_message) + "</pre>";
+
+          if (res.delivery === "sent") {
+            // Buttons were delivered inside WhatsApp, so the donor never needs to open the website.
+            if (waWin && !waWin.closed) waWin.close();
+            openModal(
+              "Accept / Reject Sent",
+              '<div class="delivery-status delivery-status-sent">' +
+                '<span class="delivery-dot" aria-hidden="true"></span>' +
+                "<span>Delivered to <strong>" + donorName + "</strong> on WhatsApp.</span>" +
+                "</div>" +
+                '<p class="section-sub" style="margin:0.75rem 0 0.65rem;">The donor sees Accept and Reject buttons in the chat. Their tap updates this request automatically.</p>' +
+                messagePreview
+            );
+          } else {
+            // Automatic delivery is unavailable, so offer a plain chat link with no buttons or site links.
+            if (waWin && !waWin.closed && res.whatsapp_url) {
+              waWin.location.href = res.whatsapp_url;
+            } else if (waWin && !waWin.closed) {
+              waWin.close();
+            }
+            openModal(
+              "Emergency Need Ready for " + res.donor_display_name,
+              '<div class="delivery-status delivery-status-manual">' +
+                '<span class="delivery-dot" aria-hidden="true"></span>' +
+                "<span>" + escapeHtml(res.delivery_note || "Send this message on WhatsApp.") + "</span>" +
+                "</div>" +
+                '<p class="section-sub" style="margin:0.75rem 0 0.65rem;">Message to send to <strong>' + donorName + "</strong>:</p>" +
+                messagePreview +
+                '<div class="form-row">' +
+                '  <a href="' + escapeHtml(res.whatsapp_url || "#") +
+                '" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-block">Open WhatsApp Chat</a>' +
+                "</div>"
+            );
           }
-          openModal(
-            "Emergency Need Sent to " + res.donor_display_name,
-            '<p class="section-sub" style="margin-bottom:0.65rem;">Dispatched to donor <strong>' +
-              escapeHtml(res.donor_display_name) +
-              "</strong> on WhatsApp with interactive <strong>ACCEPT NEED / REJECT NEED</strong> links:</p>" +
-              '<pre class="summary-pre">' +
-              escapeHtml(res.prefilled_message) +
-              "</pre>" +
-              '<div class="form-row">' +
-              '  <a href="' +
-              escapeHtml(res.whatsapp_url) +
-              '" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-block">Open WhatsApp Chat</a>' +
-              '  <a href="' +
-              escapeHtml(res.respond_url) +
-              '" class="btn btn-outline btn-block">Open Donor Accept/Reject View</a>' +
-              "</div>"
-          );
         } catch (err) {
           if (waWin && !waWin.closed) {
             try {
@@ -3274,7 +3289,6 @@
     const params = new URLSearchParams(window.location.search);
     const reqId = params.get("respond");
     const donorId = params.get("donor");
-    const quickDecision = params.get("decision");
     if (!reqId || !donorId) return false;
 
     state.respondParams = { request_id: Number(reqId), donor_id: Number(donorId) };
@@ -3288,10 +3302,7 @@
         "\nRequester: " +
         (sess.requester_name || "Emergency Patient");
       showOnlySection("view-donor-respond");
-
-      if (quickDecision === "accept" || quickDecision === "decline") {
-        await submitDeepLinkDonorDecision(quickDecision, true);
-      }
+      // Deliberately no automatic decision here. The donor must press Accept or Decline themselves.
       return true;
     } catch (_e) {
       return false;

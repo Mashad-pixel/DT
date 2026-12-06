@@ -49,6 +49,8 @@ from app.services.matching import (
     MIN_MATCHES_BEFORE_EXPANSION,
     find_committed_donor_ids,
 )
+from app.security.passwords import unusable_password_hash
+from app.services.emergency_response import EmergencyResponseError, apply_invited_donor_decision
 from app.services.request_service import create_urgent_request
 
 
@@ -541,7 +543,7 @@ def ask_for_blood_public(
     payload: AskBloodPayload,
     db: Session = Depends(get_request_db),
 ) -> BloodRequestSummary:
-    from seed import _get_demo_hash, generate_random_10digit_phone
+    from seed import generate_random_10digit_phone
 
     existing_hosp = db.scalar(
         select(Hospital).where(Hospital.name == payload.requester_name)
@@ -561,7 +563,7 @@ def ask_for_blood_public(
             name=payload.requester_name,
             email=f"req.{token}@bloodmatch.org",
             phone=phone,
-            password_hash=_get_demo_hash(),
+            password_hash=unusable_password_hash(),
             role=UserRole.HOSPITAL.value,
             is_active=True,
         )
@@ -602,8 +604,6 @@ def register_donor_public(
     payload: QuickDonateRegisterPayload,
     db: Session = Depends(get_request_db),
 ) -> dict[str, object]:
-    from seed import _get_demo_hash
-
     if db.scalar(select(User.id).where(User.phone == payload.phone)) is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -621,7 +621,7 @@ def register_donor_public(
         name=payload.name,
         email=email,
         phone=payload.phone,
-        password_hash=_get_demo_hash(),
+        password_hash=unusable_password_hash(),
         role=UserRole.DONOR.value,
         is_active=True,
     )
@@ -947,7 +947,7 @@ def emergency_contact_donor(
     payload: EmergencyContactDonorPayload,
     db: Session = Depends(get_request_db),
 ) -> dict[str, object]:
-    from seed import _get_demo_hash, generate_random_10digit_phone
+    from seed import generate_random_10digit_phone
 
     donor = db.scalar(
         select(DonorProfile)
@@ -974,8 +974,8 @@ def emergency_contact_donor(
         .where(Hospital.name == payload.requester_name)
     )
     if existing_hosp is not None:
-        existing_hosp.latitude = payload.latitude
-        existing_hosp.longitude = payload.longitude
+        # Reuse the hospital without changing its stored location. This route is public, so it
+        # must not be able to move a real hospital's coordinates.
         hosp = existing_hosp
     else:
         token = uuid.uuid4().hex[:8]
@@ -987,7 +987,7 @@ def emergency_contact_donor(
             name=payload.requester_name,
             email=f"emergency.{token}@redobin.local",
             phone=phone,
-            password_hash=_get_demo_hash(),
+            password_hash=unusable_password_hash(),
             role=UserRole.HOSPITAL.value,
             is_active=True,
         )
@@ -1173,79 +1173,11 @@ def record_donor_decision(
     if donor is None:
         raise HTTPException(status_code=404, detail="Donor not found.")
 
-    resp = db.scalar(
-        select(DonorResponse).where(
-            DonorResponse.request_id == req.id,
-            DonorResponse.donor_id == donor.id,
-        )
-    )
-    now = datetime.now(timezone.utc)
-    if resp is None:
-        resp = DonorResponse(
-            request_id=req.id,
-            donor_id=donor.id,
-            status=DonorResponseStatus.NOTIFIED.value,
-        )
-        db.add(resp)
-
-    if payload.decision == "accept":
-        if req.status != RequestStatus.OPEN.value:
-            raise HTTPException(
-                status_code=409,
-                detail="This blood request is already closed or fulfilled.",
-            )
-        if not can_donate(donor.blood_group, req.blood_group):
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"Donor blood group ({donor.blood_group}) is not compatible "
-                    f"with requested group ({req.blood_group})."
-                ),
-            )
-        resp.status = DonorResponseStatus.ACCEPTED.value
-        resp.responded_at = now
-        req.location_sharing_active = True
-        req.tracking_stage = "Donation Coordinated"
-        if req.requester_user_id:
-            from app.models import UserNotification
-
-            db.add(
-                UserNotification(
-                    user_id=req.requester_user_id,
-                    request_id=req.id,
-                    title="Donor Accepted Your Emergency Blood Need!",
-                    message=(
-                        f"{donor.user.name} ({donor.blood_group}) clicked ACCEPT on your request. "
-                        "Live coordination and route ETA are now active."
-                    ),
-                )
-            )
-    else:
-        resp.status = DonorResponseStatus.DECLINED.value
-        resp.responded_at = now
-        db.flush()
-        other_accepted = db.scalar(
-            select(DonorResponse.id).where(
-                DonorResponse.request_id == req.id,
-                DonorResponse.donor_id != donor.id,
-                DonorResponse.status == DonorResponseStatus.ACCEPTED.value,
-            )
-        )
-        if other_accepted is None:
-            req.location_sharing_active = False
-        if req.requester_user_id:
-            from app.models import UserNotification
-
-            db.add(
-                UserNotification(
-                    user_id=req.requester_user_id,
-                    request_id=req.id,
-                    title="Donor Declined Emergency Request",
-                    message=(
-                        f"{donor.user.name} could not accept right now. Please contact the next nearby donor."
-                    ),
-                )
-            )
+    try:
+        apply_invited_donor_decision(db, req, donor, payload.decision)
+    except EmergencyResponseError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     db.commit()
     return get_emergency_request_session(req.id, donor_id=donor.id, db=db)

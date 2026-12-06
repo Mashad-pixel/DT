@@ -43,11 +43,13 @@ from app.security.dependencies import (
     get_request_settings,
 )
 from app.security.jwt import create_access_token
-from app.security.passwords import hash_password, validate_password_strength
+from app.security.passwords import hash_password, unusable_password_hash, validate_password_strength
 from app.services.compatibility import can_donate, compatible_donor_groups
 from app.services.eligibility import age_on, evaluate_donor
 from app.services.geo import haversine_km
+from app.services.emergency_response import EmergencyResponseError, apply_invited_donor_decision
 from app.services.matching import find_committed_donor_ids
+from app.services.whatsapp import EmergencyInvite, is_cloud_api_configured, send_emergency_invite
 from app.services.pack_guidance import LITERS_PER_PACK, liters_for_packs, recommend_packs
 
 router = APIRouter(prefix="/api/platform", tags=["Blood Donation Platform"])
@@ -148,7 +150,7 @@ def _pick_nearest_suggested_hospital(
     longitude: float,
 ) -> Hospital:
     """Automatically pick the nearest active hospital/blood bank (creating a local verified bank if DB is empty)."""
-    from seed import _get_demo_hash, generate_random_10digit_phone
+    from seed import generate_random_10digit_phone
 
     hospitals = list(
         db.scalars(
@@ -172,7 +174,7 @@ def _pick_nearest_suggested_hospital(
         name="Redoin Regional Blood Bank",
         email=f"autobank.{tok}@redoin.local",
         phone=rand_phone,
-        password_hash=_get_demo_hash(),
+        password_hash=unusable_password_hash(),
         role=UserRole.HOSPITAL.value,
         is_active=True,
     )
@@ -792,7 +794,7 @@ def submit_detailed_emergency_request(
     current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_request_db),
 ) -> dict[str, object]:
-    from seed import _get_demo_hash, generate_random_10digit_phone
+    from seed import generate_random_10digit_phone
 
     _expire_overdue_requests(db)
     donor_self = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
@@ -842,7 +844,7 @@ def submit_detailed_emergency_request(
                 name=cleaned_manual,
                 email=f"facility.{tok}@redoin.local",
                 phone=generate_random_10digit_phone(db),
-                password_hash=_get_demo_hash(),
+                password_hash=unusable_password_hash(),
                 role=UserRole.HOSPITAL.value,
                 is_active=True,
             )
@@ -1298,6 +1300,7 @@ def build_whatsapp_coordination_link(
     payload: WhatsAppContactPayload,
     current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_request_db),
+    settings: Settings = Depends(get_request_settings),
 ) -> dict[str, object]:
     donor = db.scalar(
         select(DonorProfile)
@@ -1406,44 +1409,70 @@ def build_whatsapp_coordination_link(
     db.refresh(req)
 
     donor_10 = extract_india_10_digits(donor.user.phone)
-    digits = f"91{donor_10}" if len(donor_10) == 10 else "".join(ch for ch in donor.user.phone if ch.isdigit())
-
-    clean_origin = (payload.origin_url or "https://dt-o98x.onrender.com").rstrip("/")
-    respond_url = f"{clean_origin}/?respond={req.id}&donor={donor.id}"
-    accept_url = f"{respond_url}&decision=accept"
-    reject_url = f"{respond_url}&decision=decline"
-
-    p_age_val = payload.patient_age if payload.patient_age is not None else (req.patient_age or 24)
-    p_gender_label = "Female" if (req.patient_sex or "male") == "female" else "Male"
-
-    reason_message_line = (
-        f"Reason / how it happened: {reason_text}\n" if reason_text else ""
+    digits = (
+        f"91{donor_10}"
+        if len(donor_10) == 10
+        else "".join(ch for ch in donor.user.phone if ch.isdigit())
     )
+
+    patient_name = req.patient_name or current_user.name
+    patient_age_val = payload.patient_age if payload.patient_age is not None else (req.patient_age or 24)
+    patient_sex_label = "Female" if (req.patient_sex or "male") == "female" else "Male"
+
+    # Plain-text message. It contains no website links, so nothing in it opens the site.
+    reason_message_line = f"Reason / how it happened: {reason_text}\n" if reason_text else ""
     message = (
         "REDOIN EMERGENCY BLOOD NEED\n"
-        f"Patient: {req.patient_name or current_user.name} ({p_age_val} yrs, {p_gender_label})\n"
+        f"Patient: {patient_name} ({patient_age_val} yrs, {patient_sex_label})\n"
         f"Blood Needed: {payload.blood_group.value} ({payload.units_needed} pack(s), "
         f"about {liters_for_packs(payload.units_needed):.2f} L)\n"
         f"Hospital: {payload.hospital_name} ({payload.hospital_location})\n"
         f"{reason_message_line}"
         f"Requester Contact: {current_user.phone}\n\n"
-        "Tap below for ACCEPT or REJECT buttons:\n"
-        f"{respond_url}\n\n"
-        f"ACCEPT NEED: {accept_url}\n"
-        f"REJECT NEED: {reject_url}"
+        "Please reply to confirm whether you can donate. Thank you."
     )
 
-    from urllib.parse import quote
+    delivery = "manual"
+    delivery_note = (
+        "WhatsApp Cloud API is not connected. Open the chat and send the message yourself."
+    )
+    if is_cloud_api_configured(settings):
+        invite = EmergencyInvite(
+            request_id=req.id,
+            donor_id=donor.id,
+            to_digits=digits,
+            patient_name=patient_name,
+            patient_age=patient_age_val,
+            patient_sex=patient_sex_label,
+            blood_group=payload.blood_group.value,
+            units_needed=payload.units_needed,
+            hospital_name=payload.hospital_name,
+            hospital_location=payload.hospital_location,
+            reason=reason_text,
+            requester_phone=current_user.phone,
+        )
+        result = send_emergency_invite(settings, invite)
+        if result.delivered:
+            delivery = "sent"
+            delivery_note = result.detail
+        else:
+            delivery_note = (
+                f"{result.detail} Open the chat below to send the message yourself."
+            )
 
-    wa_url = f"https://wa.me/{digits}?text={quote(message)}"
+    wa_url: Optional[str] = None
+    if delivery == "manual":
+        from urllib.parse import quote
+
+        wa_url = f"https://wa.me/{digits}?text={quote(message)}"
+
     return {
+        "delivery": delivery,
+        "delivery_note": delivery_note,
         "whatsapp_url": wa_url,
         "target_whatsapp_number": f"+{digits}",
         "request_id": req.id,
         "donor_id": donor.id,
-        "respond_url": respond_url,
-        "accept_url": accept_url,
-        "reject_url": reject_url,
         "prefilled_message": message,
         "donor_display_name": donor.user.name,
     }
@@ -1672,58 +1701,12 @@ def donor_respond_to_emergency(
     req = db.get(BloodRequest, request_id)
     if req is None:
         raise HTTPException(status_code=404, detail="Emergency request not found.")
-    if req.status != RequestStatus.OPEN.value:
-        raise HTTPException(status_code=409, detail="This request is no longer open.")
 
-    resp = db.scalar(
-        select(DonorResponse).where(
-            DonorResponse.request_id == req.id,
-            DonorResponse.donor_id == donor.id,
-        )
-    )
-    now = datetime.now(timezone.utc)
-    if resp is None:
-        resp = DonorResponse(
-            request_id=req.id,
-            donor_id=donor.id,
-            status=DonorResponseStatus.NOTIFIED.value,
-        )
-        db.add(resp)
-
-    if action == "accept":
-        if not can_donate(donor.blood_group, req.blood_group):
-            raise HTTPException(
-                status_code=400,
-                detail="Your blood group is not compatible with this request.",
-            )
-        resp.status = DonorResponseStatus.ACCEPTED.value
-        resp.responded_at = now
-        req.tracking_stage = "Donation Coordinated"
-        req.location_sharing_active = True
-        if req.requester_user_id:
-            db.add(
-                UserNotification(
-                    user_id=req.requester_user_id,
-                    request_id=req.id,
-                    title="A Donor Accepted Your Emergency Request!",
-                    message=(
-                        f"{current_user.name} ({donor.blood_group}) offered to help with "
-                        f"request {req.request_code or req.id}. Live location coordination is active."
-                    ),
-                )
-            )
-    else:
-        resp.status = DonorResponseStatus.DECLINED.value
-        resp.responded_at = now
-        other_accepted = db.scalar(
-            select(DonorResponse.id).where(
-                DonorResponse.request_id == req.id,
-                DonorResponse.donor_id != donor.id,
-                DonorResponse.status == DonorResponseStatus.ACCEPTED.value,
-            )
-        )
-        if other_accepted is None:
-            req.location_sharing_active = False
+    try:
+        resp = apply_invited_donor_decision(db, req, donor, action)
+    except EmergencyResponseError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     db.commit()
     return {

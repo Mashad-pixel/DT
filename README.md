@@ -30,7 +30,7 @@ Built with FastAPI, SQLAlchemy 2.x, and SQLite. The frontend is plain HTML, CSS,
 | Database | SQLite 3 via SQLAlchemy 2.x (file-based, no separate server) |
 | Validation | Pydantic 2.x, pydantic-settings |
 | Password hashing | Passlib with Argon2id (`argon2-cffi`) |
-| Authentication | JWT (`python-jose`, HS256, 30-minute access tokens) with server-side session tracking |
+| Authentication | JWT (`python-jose`, HS256, 48-hour access tokens by default) with server-side session tracking |
 | Frontend | HTML, CSS, vanilla JavaScript |
 | Maps | Leaflet with OpenStreetMap tiles |
 | Testing | pytest, FastAPI TestClient (`httpx`) |
@@ -135,7 +135,14 @@ Copy `.env.example` to `.env` and adjust as needed. `.env` is git-ignored and mu
 | `DATABASE_PATH` | `data/blood_donor_match.db` | SQLite file, relative to the project root |
 | `SECRET_KEY` | *(required)* | JWT signing secret, at least 32 characters. Placeholder values are rejected at startup |
 | `JWT_ALGORITHM` | `HS256` | Only `HS256` is supported |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `2880` | Access token lifetime (48 hours by default) |
+| `PUBLIC_BASE_URL` | *(empty)* | Public address of the deployment, for example `https://your-app.onrender.com` |
+| `WHATSAPP_ACCESS_TOKEN` | *(empty)* | WhatsApp Cloud API token. Leave empty to stay fully local |
+| `WHATSAPP_PHONE_NUMBER_ID` | *(empty)* | Phone number ID from Meta's WhatsApp Manager |
+| `WHATSAPP_APP_SECRET` | *(empty)* | Meta app secret, used to verify webhook signatures |
+| `WHATSAPP_VERIFY_TOKEN` | *(empty)* | Any random string you also enter in Meta when subscribing the webhook |
+| `WHATSAPP_EMERGENCY_TEMPLATE` | `blood_need_accept_reject` | Name of the approved template with Accept and Reject buttons |
+| `WHATSAPP_TEMPLATE_LANGUAGE` | `en` | Language code of that template |
 | `MAX_FAILED_LOGIN_ATTEMPTS` | `5` | Failed logins before a temporary lockout |
 | `ACCOUNT_LOCKOUT_MINUTES` | `15` | Length of the lockout |
 | `LOGIN_RATE_LIMIT_ATTEMPTS` | `10` | Login attempts allowed per window |
@@ -229,7 +236,7 @@ The response records the effective radius and whether it was expanded.
 | Method | Endpoint | Access | Purpose |
 |--------|----------|--------|---------|
 | `POST` | `/auth/register` | Public | Register a `donor` or `hospital` account (administrators cannot be self-registered) |
-| `POST` | `/auth/login` | Public | Receive a 30-minute JWT. Rate-limited, with temporary lockout after repeated failures |
+| `POST` | `/auth/login` | Public | Receive a JWT (48 hours by default). Rate-limited, with temporary lockout after repeated failures |
 | `POST` | `/auth/logout` | Authenticated | Revoke the current session |
 | `GET` | `/auth/me` | Authenticated | Current user's account details |
 
@@ -286,7 +293,8 @@ These endpoints support the website without an account. **See the security notes
 | `GET` | `/api/hub/donors-within-5km` | Compatible eligible donors within 5 km |
 | `POST` | `/api/hub/emergency-contact-donor` | Create a tracked emergency request for one donor and build a WhatsApp message |
 | `GET` | `/api/hub/request-session/{request_id}` | Emergency request status and shared locations (only while accepted) |
-| `POST` | `/api/hub/donor-decision` | Donor accepts (starts location sharing) or declines an emergency request |
+| `POST` | `/api/hub/donor-decision` | Invited donor accepts (starts location sharing) or declines an emergency request |
+| `GET` / `POST` | `/api/whatsapp/webhook` | Meta webhook: verification handshake and signed Accept / Reject events |
 | `POST` | `/api/hub/complete-blood-accepted` | Ends location sharing and marks the request fulfilled |
 | `POST` / `GET` | `/api/hub/issues` | Submit or list user-reported issues |
 
@@ -297,7 +305,7 @@ Interactive documentation for every endpoint is at `/docs`.
 ## Security
 
 - Passwords are hashed with Argon2id and never returned by any API.
-- JWT access tokens expire after 30 minutes. Each token is tied to a server-side session, so logout revokes it immediately.
+- JWT access tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (48 hours by default). Each token is tied to a server-side session, so logout revokes it immediately.
 - Login is rate-limited (HTTP 429) and temporarily locked after repeated failed attempts. Both are stored in SQLite.
 - Users cannot change their own role, and the database rejects role changes.
 - Each profile and request is accessed only through the logged-in user's own ID. Mismatched ID parameters are rejected with HTTP 403.
@@ -326,6 +334,34 @@ Every test uses a temporary database and never touches `data/blood_donor_match.d
 
 ---
 
+## WhatsApp Accept / Reject Buttons
+
+When an emergency request is sent to a donor, the donor receives a WhatsApp message with two buttons, **Accept** and **Reject**. Tapping a button records the answer inside WhatsApp, and the donor never opens the website. The requester sees the answer in the app.
+
+### How it works
+
+1. The server sends an approved **template** with two quick-reply buttons through the WhatsApp Business Cloud API.
+2. Each button carries a signed payload that names the request, the donor and the action. A payload altered or forwarded to another phone is ignored.
+3. Meta calls `POST /api/whatsapp/webhook`. The server checks Meta's `X-Hub-Signature-256` header, confirms the sender is the invited donor, and records the decision.
+4. A typed `accept` or `reject` also works, matched to the donor's most recent pending invitation.
+
+### Setup (once)
+
+1. Create a Meta app with the WhatsApp product, and connect a WhatsApp Business number.
+2. Create a **Utility** or **Marketing** template named `blood_need_accept_reject` in your chosen language. Use seven body variables in this order: patient (name, age, sex), blood group, packs and litres, hospital name, hospital location, reason, requester phone. Add two **Quick Reply** buttons, titled `Accept` and `Reject`. Meta must approve the template before it can be sent.
+3. Fill in `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN`. On Render, add them under the service's environment settings.
+4. In the Meta app, set the webhook callback URL to `https://<your-host>/api/whatsapp/webhook` with the verify token, and subscribe to the `messages` field.
+
+If the Cloud API is not configured, or a send fails, the app returns a plain WhatsApp chat link with the message text and no website links.
+
+### Security notes
+
+- Button payloads are signed with the server's `SECRET_KEY`, so they cannot be forged or reused for another request.
+- Webhook events without a valid Meta signature are rejected, and the webhook is disabled until `WHATSAPP_APP_SECRET` is set.
+- Only donors who were invited to a request can accept or decline it, on the website or in WhatsApp.
+
+---
+
 ## Deployment (Render)
 
 `render.yaml` defines the web service:
@@ -350,7 +386,7 @@ These matter before any real or public use:
 - **Personal data is public.** `GET /api/hub/overview`, `GET /api/hub/search-donors`, `GET /api/hub/donors-within-5km`, and `GET /api/hub/request-session/{id}` return donor names, phone numbers, and locations without authentication. Donor location should only be shared after a donor accepts a request. These endpoints should require login and return only what each role needs.
 - **Public write endpoints.** `POST /demo/seed`, `POST /api/hub/generate-demo`, `POST /api/hub/ask-blood`, `POST /api/hub/donate-register`, and `POST /api/hub/emergency-contact-donor` can be called by anyone and create records. Add authentication, rate limiting, and abuse protection before deployment.
 - **Demo credentials.** The seeded accounts use a known password, so they are unsafe on any internet-facing deployment.
-- **Notifications are in-app only.** There are no SMS, WhatsApp, or push notifications. The WhatsApp link is generated for a person to send manually.
+- **WhatsApp buttons need Meta's cloud.** Tappable Accept and Reject buttons are only possible through the WhatsApp Business Cloud API. Without the variables above, the app sends a plain chat link with no buttons, and the donor's reply is not processed automatically. There are no SMS or push notifications.
 - **Not yet implemented:** hospital verification by administrators, blood-bank inventory, a native mobile app, and machine-learning response prediction.
 - **Single-file database.** SQLite suits local use and small deployments, but is not designed for many concurrent writers.
 - **Eligibility rules are configurable constants** and must be validated against your local guideline.
