@@ -171,6 +171,8 @@ Demo data is controlled by one setting, `ENABLE_DEMO_DATA`:
 
 For WhatsApp testing, set `DEMO_TEST_PHONE` in your local `.env` to an Indian mobile number. The demo donor (Aarav Kulkarni) then uses that number, so invitations you send to the demo donor reach your phone. The number is never written into the source code. Unset, the demo donor gets a random number.
 
+A ready-made database with the demo dataset is included at `data/blood_donor_match.db`, so the demo works as soon as the project is unzipped. Startup only adds demo records that are missing and never changes what is already there. To start again from the original demo data, stop the server, delete `data/blood_donor_match.db`, and start it once more.
+
 The dataset contains 6 hospitals, 36 donors across all eight blood groups, and 6 urgent blood requests. The sign-in screen shows the demo accounts as one-click buttons whenever demo data is on.
 
 Demo accounts (both use the same password):

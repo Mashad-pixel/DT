@@ -1,5 +1,8 @@
 # Current revision
 
+## Demo database
+- `data/blood_donor_match.db` is included with the demo dataset already loaded (6 hospitals, 36 donors, 6 requests, demo accounts). It was generated from this code and contains no real phone numbers or sessions. Git ignores `*.db` files by default, so use `git add -f data/blood_donor_match.db` if you commit it.
+
 ## Donor checklist and WhatsApp test number
 - New "Donation Checklist" tab on the Donate Blood screen: what to bring, what to check before you go, what to do on the day and after donating. Ticks are saved on the device. A printable copy is in `docs/DONOR_CHECKLIST.md`.
 - The WhatsApp test number is no longer hardcoded in `seed.py`. It is set with `DEMO_TEST_PHONE` in the local `.env` and assigned to the demo donor only. Invalid values stop startup with a clear message.
