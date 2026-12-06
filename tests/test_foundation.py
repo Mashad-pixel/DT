@@ -29,7 +29,7 @@ from app.models import (
     User,
     UserRole,
 )
-from seed import DEMO_PHONE, generate_random_10digit_phone
+from seed import generate_random_10digit_phone
 
 
 def _make_user(
@@ -88,16 +88,19 @@ def _make_blood_request(hospital_id: int) -> BloodRequest:
     )
 
 
-def test_demo_phone_is_preserved_and_subsequent_phones_are_unique(
+def test_generated_phones_are_unique_indian_mobile_numbers(
     db_session: Session,
 ) -> None:
-    assert generate_random_10digit_phone(db_session) == DEMO_PHONE
+    first = generate_random_10digit_phone(db_session)
+    assert len(first) == 13
+    assert first.startswith("+91")
+    assert first[3] in "6789"
 
-    db_session.add(_make_user(phone=DEMO_PHONE))
+    db_session.add(_make_user(phone=first))
     db_session.flush()
 
     next_phone = generate_random_10digit_phone(db_session)
-    assert next_phone != DEMO_PHONE
+    assert next_phone != first
     assert len(next_phone) == 13
     assert next_phone.startswith("+91")
     assert db_session.scalar(

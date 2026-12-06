@@ -40,6 +40,8 @@
   ];
 
   const state = {
+    searchCenter: null,
+    demoStatus: null,
     token:
       localStorage.getItem(TOKEN_STORAGE_KEY) ||
       sessionStorage.getItem(TOKEN_STORAGE_KEY) ||
@@ -1085,6 +1087,7 @@
 
   function navigateTo(viewKey) {
     closeDrawer();
+    if (viewKey !== "find-donors") state.searchCenter = null;
 
     const protectedViews = ["home", "request-blood", "donate-blood", "profile"];
     if (!state.token && protectedViews.indexOf(viewKey) !== -1) {
@@ -1240,8 +1243,8 @@
         const remember = $("login-remember") ? $("login-remember").checked : true;
         try {
           if (btn) btn.disabled = true;
-          const locRes = await requestBrowserGeolocation(true);
-          if (locRes.deniedHard) return;
+          // Sign-in does not need location. A refused location only limits nearby results.
+          await requestBrowserGeolocation(false);
 
           await runWithBloodSackLoader("Authenticating & refilling blood sack", async function () {
             const tokRes = await apiFetch("/auth/login", {
@@ -1572,8 +1575,10 @@
         if ($("fd-blood-group")) {
           $("fd-blood-group").value = state.activeEmergencyContext.blood_group;
         }
-        state.coords.latitude = state.activeEmergencyContext.latitude;
-        state.coords.longitude = state.activeEmergencyContext.longitude;
+        state.searchCenter = {
+            latitude: state.activeEmergencyContext.latitude,
+            longitude: state.activeEmergencyContext.longitude,
+          };
         navigateTo("find-donors");
       });
     }
@@ -1992,8 +1997,10 @@
           if ($("fd-blood-group")) {
             $("fd-blood-group").value = state.activeEmergencyContext.blood_group;
           }
-          state.coords.latitude = state.activeEmergencyContext.latitude;
-          state.coords.longitude = state.activeEmergencyContext.longitude;
+          state.searchCenter = {
+            latitude: state.activeEmergencyContext.latitude,
+            longitude: state.activeEmergencyContext.longitude,
+          };
         }
         state.selectedRadiusKm = 5;
         syncRadiusPillUI();
@@ -2145,8 +2152,10 @@
           if ($("fd-blood-group")) {
             $("fd-blood-group").value = state.activeEmergencyContext.blood_group;
           }
-          state.coords.latitude = state.activeEmergencyContext.latitude;
-          state.coords.longitude = state.activeEmergencyContext.longitude;
+          state.searchCenter = {
+            latitude: state.activeEmergencyContext.latitude,
+            longitude: state.activeEmergencyContext.longitude,
+          };
           navigateTo("find-donors");
         });
       }
@@ -2187,6 +2196,7 @@
     }
     if ($("btn-fd-gps")) {
       $("btn-fd-gps").addEventListener("click", async function () {
+        state.searchCenter = null;
         await requestBrowserGeolocation(false);
         showToast("Searching around your browser location.", "success");
         loadFindDonorsAndMap();
@@ -2208,8 +2218,9 @@
 
   async function loadFindDonorsAndMap() {
     const bg = $("fd-blood-group") ? $("fd-blood-group").value : "O+";
-    const lat = state.coords.latitude;
-    const lon = state.coords.longitude;
+    const centre = state.searchCenter || state.coords;
+    const lat = centre.latitude;
+    const lon = centre.longitude;
     const radius = state.selectedRadiusKm;
     syncRadiusPillUI();
 
@@ -2762,11 +2773,12 @@
     const qVal = $("hosp-search-input") ? $("hosp-search-input").value.trim() : "";
 
     try {
+      const centre = state.searchCenter || state.coords;
       const url =
         "/api/platform/hospitals?latitude=" +
-        encodeURIComponent(state.coords.latitude) +
+        encodeURIComponent(centre.latitude) +
         "&longitude=" +
-        encodeURIComponent(state.coords.longitude) +
+        encodeURIComponent(centre.longitude) +
         (qVal ? "&q=" + encodeURIComponent(qVal) : "");
       const hospitals = await apiFetch(url);
 
@@ -2815,24 +2827,85 @@
      12. Donate Your Blood & Donor Dashboard (One-Tap Activation + Animated Counts)
      ------------------------------------------------------------------------ */
   function switchDonorTab(subTab) {
-    const isDash = subTab === "dashboard";
-    if ($("tab-donor-dashboard")) {
-      $("tab-donor-dashboard").className = isDash
-        ? "btn btn-primary btn-sm"
-        : "btn btn-outline btn-sm";
+    const tabs = {
+      dashboard: ["tab-donor-dashboard", "subview-donor-dashboard"],
+      register: ["tab-donor-register", "subview-donor-register"],
+      checklist: ["tab-donor-checklist", "subview-donor-checklist"],
+    };
+    Object.keys(tabs).forEach(function (key) {
+      const isActive = key === subTab;
+      const tabEl = $(tabs[key][0]);
+      const viewEl = $(tabs[key][1]);
+      if (tabEl) tabEl.className = isActive ? "btn btn-primary btn-sm" : "btn btn-outline btn-sm";
+      if (viewEl) viewEl.classList.toggle("hidden", !isActive);
+    });
+    if (subTab !== "checklist") renderSavedIdentityStrip("ds-saved-profile-strip");
+  }
+
+  /* Donation checklist: ticks are kept on this device only, never sent to the server. */
+  const CHECKLIST_STORAGE_KEY = "redobin_donor_checklist";
+
+  function readChecklistTicks() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(CHECKLIST_STORAGE_KEY) || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_e) {
+      return [];
     }
-    if ($("tab-donor-register")) {
-      $("tab-donor-register").className = !isDash
-        ? "btn btn-primary btn-sm"
-        : "btn btn-outline btn-sm";
+  }
+
+  function renderChecklistProgress() {
+    const boxes = document.querySelectorAll("#subview-donor-checklist input[data-check]");
+    const total = boxes.length;
+    let done = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      if (boxes[i].checked) done++;
     }
-    if ($("subview-donor-dashboard")) {
-      $("subview-donor-dashboard").classList.toggle("hidden", !isDash);
+    const text = $("checklist-progress-text");
+    if (text) text.textContent = done + " of " + total + " ready";
+    const bar = $("checklist-progress-bar");
+    if (bar) bar.style.width = (total ? Math.round((done / total) * 100) : 0) + "%";
+  }
+
+  function bindDonationChecklist() {
+    const boxes = document.querySelectorAll("#subview-donor-checklist input[data-check]");
+    if (!boxes.length) return;
+    const saved = readChecklistTicks();
+    for (let i = 0; i < boxes.length; i++) {
+      boxes[i].checked = saved.indexOf(boxes[i].getAttribute("data-check")) !== -1;
+      boxes[i].addEventListener("change", function () {
+        const ticked = [];
+        const all = document.querySelectorAll("#subview-donor-checklist input[data-check]");
+        for (let j = 0; j < all.length; j++) {
+          if (all[j].checked) ticked.push(all[j].getAttribute("data-check"));
+        }
+        try {
+          localStorage.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(ticked));
+        } catch (_e) {
+          /* storage unavailable: the ticks still work for this visit */
+        }
+        renderChecklistProgress();
+      });
     }
-    if ($("subview-donor-register")) {
-      $("subview-donor-register").classList.toggle("hidden", isDash);
+    renderChecklistProgress();
+
+    if ($("btn-checklist-reset")) {
+      $("btn-checklist-reset").addEventListener("click", function () {
+        for (let j = 0; j < boxes.length; j++) boxes[j].checked = false;
+        try {
+          localStorage.removeItem(CHECKLIST_STORAGE_KEY);
+        } catch (_e) {
+          /* ignore */
+        }
+        renderChecklistProgress();
+      });
     }
-    renderSavedIdentityStrip("ds-saved-profile-strip");
+    if ($("btn-checklist-to-eligibility")) {
+      $("btn-checklist-to-eligibility").addEventListener("click", function () {
+        switchDonorTab("dashboard");
+        loadDonorDashboard();
+      });
+    }
   }
 
   async function loadDonorDashboard() {
@@ -3022,6 +3095,11 @@
     if ($("tab-donor-register")) {
       $("tab-donor-register").addEventListener("click", function () {
         switchDonorTab("register");
+      });
+    }
+    if ($("tab-donor-checklist")) {
+      $("tab-donor-checklist").addEventListener("click", function () {
+        switchDonorTab("checklist");
       });
     }
     if ($("btn-jump-donor-reg")) {
@@ -3419,6 +3497,43 @@
   window.toggleBloodWaveTheme = toggleBloodWaveTheme;
   window.loadDonorDashboard = loadDonorDashboard;
 
+  async function loadDemoStatus() {
+    const panel = $("demo-accounts-panel");
+    const list = $("demo-accounts-list");
+    const drawerItem = $("drawer-seed-demo");
+    let status = { enabled: false, accounts: [] };
+    try {
+      status = await apiFetch("/demo/status");
+    } catch (_e) {
+      status = { enabled: false, accounts: [] };
+    }
+    state.demoStatus = status;
+    if (drawerItem) {
+      drawerItem.style.display = status.enabled && status.quick_generator ? "" : "none";
+    }
+    if (!panel || !list) return;
+    if (!status.enabled || !status.accounts || !status.accounts.length) {
+      panel.classList.add("hidden");
+      return;
+    }
+    list.innerHTML = "";
+    status.accounts.forEach(function (account) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-outline btn-sm";
+      btn.textContent = account.label + " · " + account.email;
+      btn.title = account.description || "";
+      btn.addEventListener("click", function () {
+        $("login-email").value = account.email;
+        $("login-password").value = account.password;
+        switchAuthMode("login");
+        showToast("Demo account filled in. Press Sign In.", "success");
+      });
+      list.appendChild(btn);
+    });
+    panel.classList.remove("hidden");
+  }
+
   async function bootRedobinApp() {
     initThemeEngine();
     initPullToRefresh();
@@ -3429,6 +3544,7 @@
     bindFindDonorsControls();
     bindDonorSectionControls();
     bindDeepLinkButtons();
+    bindDonationChecklist();
 
     // 1. Hydrate immediately from 24h+ local laptop cache if present
     const cachedReady = await hydrateFromLaptopCache();
@@ -3442,12 +3558,8 @@
       }
     }
 
-    // 2. Ensure baseline seeded database exists on local laptop SQLite
-    try {
-      await apiFetch("/api/hub/generate-demo", { method: "POST", body: { mode: "ensure" } });
-    } catch (_e) {
-      /* ignore */
-    }
+    // 2. Show demo sign-in accounts when the server has demo data enabled
+    await loadDemoStatus();
 
     const handledDeepLink = await checkDeepLinkResponder();
     if (handledDeepLink) return;

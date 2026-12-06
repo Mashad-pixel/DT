@@ -1989,3 +1989,27 @@ section[id^="view-"]:not(.hidden) .grid-4 > *:nth-child(4) {
     scroll-behavior: auto !important;
   }
 }
+
+/* Donation checklist */
+.checklist-item {
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-start;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  margin-bottom: 0.45rem;
+  cursor: pointer;
+}
+.checklist-item input[type="checkbox"] {
+  margin-top: 0.2rem;
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--success);
+  flex-shrink: 0;
+}
+.checklist-item:has(input:checked) {
+  border-color: var(--success);
+}
+

@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 import secrets
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -47,8 +47,13 @@ class Settings(BaseSettings):
     app_version: str = "0.2.0"
     app_env: Literal["development", "testing", "production"] = "development"
     debug: bool = False
-    # Seed sample users and records only in local development.
-    enable_demo_data: bool = True
+    # Optional Indian mobile for WhatsApp testing. It is assigned to the demo donor only and is
+    # never written into the source code. Keep it in your local .env, which git ignores.
+    demo_test_phone: str = ""
+
+    # Demo accounts and sample records. Left unset, demo data is on everywhere except production.
+    # Set ENABLE_DEMO_DATA=true to turn it on in production, or false to turn it off everywhere.
+    enable_demo_data: Optional[bool] = None
 
     host: str = "127.0.0.1"
     port: int = 8000
@@ -98,6 +103,23 @@ class Settings(BaseSettings):
             candidate = PROJECT_ROOT / candidate
         return candidate.resolve()
 
+    @field_validator("demo_test_phone")
+    @classmethod
+    def validate_demo_test_phone(cls, value: str) -> str:
+        """Accept an Indian mobile in any common form and store it as +91XXXXXXXXXX (or empty)."""
+        if not value or not value.strip():
+            return ""
+        digits = "".join(ch for ch in value if ch.isdigit())
+        if len(digits) == 12 and digits.startswith("91"):
+            digits = digits[2:]
+        elif len(digits) == 11 and digits.startswith("0"):
+            digits = digits[1:]
+        if len(digits) != 10 or digits[0] not in "6789":
+            raise ValueError(
+                "DEMO_TEST_PHONE must be a 10-digit Indian mobile number, for example 9000000001."
+            )
+        return f"+91{digits}"
+
     @field_validator("secret_key")
     @classmethod
     def validate_secret_key(cls, value: str) -> str:
@@ -110,6 +132,13 @@ class Settings(BaseSettings):
         if len(cleaned) < 32:
             raise ValueError("SECRET_KEY must be at least 32 characters long.")
         return cleaned
+
+    @property
+    def demo_data_enabled(self) -> bool:
+        """Return True when the demo dataset and demo-only endpoints should be available."""
+        if self.enable_demo_data is not None:
+            return bool(self.enable_demo_data)
+        return self.app_env != "production"
 
     @property
     def database_url(self) -> str:

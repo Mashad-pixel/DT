@@ -4,10 +4,11 @@ Every path that records an accept or decline goes through `apply_invited_donor_d
 rules are enforced in one place:
 - Only donors who were actually invited (a DonorResponse exists) may respond.
 - The request must still be open.
-- Accepting requires blood-group compatibility.
+- Accepting requires blood-group compatibility, a donor who is eligible today, and no accepted
+  commitment within the last 24 hours.
 """
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Literal
 
 from sqlalchemy import select
@@ -22,6 +23,8 @@ from app.models import (
     UserNotification,
 )
 from app.services.compatibility import can_donate
+from app.services.eligibility import evaluate_donor
+from app.services.matching import find_committed_donor_ids
 
 Decision = Literal["accept", "decline"]
 
@@ -64,6 +67,25 @@ def apply_invited_donor_decision(
                     f"Donor blood group ({donor.blood_group}) is not compatible "
                     f"with requested group ({req.blood_group})."
                 ),
+            )
+        # A donor may have become deferred or donated since the invitation was sent.
+        elig = evaluate_donor(
+            dob=donor.dob,
+            weight_kg=donor.weight_kg,
+            sex=donor.sex,
+            last_donation_date=donor.last_donation_date,
+            deferred_until=donor.deferred_until,
+            today=date.today(),
+        )
+        if not elig.eligible:
+            raise EmergencyResponseError(
+                409,
+                "You are not eligible to donate today: " + " ".join(elig.reasons),
+            )
+        if donor.id in find_committed_donor_ids(db, exclude_request_id=req.id, now=now):
+            raise EmergencyResponseError(
+                409,
+                "You already have an accepted donation commitment within the last 24 hours.",
             )
         resp.status = DonorResponseStatus.ACCEPTED.value
         resp.responded_at = now

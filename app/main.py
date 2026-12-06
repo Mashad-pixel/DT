@@ -2,7 +2,6 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-import asyncio
 import logging
 from typing import Any
 
@@ -10,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func, select, text
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -23,7 +22,6 @@ from app.database import (
     engine as default_engine,
     init_db,
 )
-from app.models import User
 from app.routers.auth import router as auth_router
 from app.routers.donors import router as donors_router
 from app.routers.hospitals import router as hospitals_router
@@ -114,47 +112,34 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         application.state.engine = app_engine
         application.state.session_factory = app_session_factory
         application.state.login_rate_limiter = login_rate_limiter
-        demo_seed_task: asyncio.Task[None] | None = None
 
         try:
             init_db(
                 target_engine=app_engine,
                 database_path=active_settings.database_path,
             )
-            if active_settings.app_env == "development" and active_settings.enable_demo_data:
-                def seed_demo_database() -> None:
-                    from seed import seed_demo_dataset
-
-                    try:
-                        with app_session_factory() as seed_session:
-                            user_count = seed_session.scalar(
-                                select(func.count()).select_from(User)
-                            )
-                            if user_count == 0:
-                                seed_demo_dataset(seed_session)
-                                logger.info("Initialized demo dataset on empty database.")
-                    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
-                        logger.exception("Background demo dataset initialization failed.")
-
-                demo_seed_task = asyncio.create_task(
-                    asyncio.to_thread(seed_demo_database),
-                    name="demo-dataset-seed",
-                )
-                application.state.demo_seed_task = demo_seed_task
         except DatabaseInitializationError as exc:
             logger.error("Application startup aborted: %s", exc)
             app_engine.dispose()
             raise
 
+        # Seed demo data synchronously, before the first request can arrive, so the demo
+        # never shows an empty site. Seeding is idempotent. The test suite skips it so
+        # its temporary databases stay empty.
+        if active_settings.demo_data_enabled and active_settings.app_env != "testing":
+            try:
+                from seed import seed_demo_dataset
+
+                with app_session_factory() as seed_session:
+                    result = seed_demo_dataset(seed_session)
+                    if result.get("seeded"):
+                        logger.info("Initialized demo dataset: %s", result.get("message"))
+            except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+                logger.exception("Demo dataset initialization failed.")
+
         try:
             yield
         finally:
-            if demo_seed_task is not None and not demo_seed_task.done():
-                demo_seed_task.cancel()
-                try:
-                    await demo_seed_task
-                except asyncio.CancelledError:
-                    pass
             app_engine.dispose()
             logger.info("SQLite database connections closed cleanly.")
 
@@ -238,10 +223,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         request: Request,
         db: Session = Depends(get_request_db),
     ) -> dict[str, object]:
-        if (
-            request.app.state.settings.app_env == "production"
-            or not request.app.state.settings.enable_demo_data
-        ):
+        if not request.app.state.settings.demo_data_enabled:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Demo data seeding is disabled.",
@@ -250,6 +232,39 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         from seed import seed_demo_dataset
 
         return seed_demo_dataset(db)
+
+    @application.get(
+        "/demo/status",
+        tags=["System"],
+        summary="Whether demo data is enabled, and the demo sign-in accounts when it is",
+    )
+    def demo_status(request: Request) -> dict[str, object]:
+        settings: Settings = request.app.state.settings
+        if not settings.demo_data_enabled:
+            return {"enabled": False, "quick_generator": False, "accounts": []}
+        from seed import DEMO_DONOR_EMAIL, DEMO_HOSPITAL_EMAIL, DEMO_PASSWORD
+
+        return {
+            "enabled": True,
+            # The "add a batch of donors near me" generator is a legacy write route, disabled in production.
+            "quick_generator": settings.app_env != "production",
+            "accounts": [
+                {
+                    "role": "hospital",
+                    "label": "Demo hospital",
+                    "description": "City Trauma & Blood Center. Posts urgent requests and sees matched donors.",
+                    "email": DEMO_HOSPITAL_EMAIL,
+                    "password": DEMO_PASSWORD,
+                },
+                {
+                    "role": "donor",
+                    "label": "Demo donor",
+                    "description": "Aarav Kulkarni (O-). Sees requests matched to him in the donor inbox.",
+                    "email": DEMO_DONOR_EMAIL,
+                    "password": DEMO_PASSWORD,
+                },
+            ],
+        }
 
     application.include_router(auth_router)
     application.include_router(donors_router)

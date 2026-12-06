@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session, joinedload
 from app.config import Settings
 from app.models import (
     AuthSession,
-    BiologicalSex,
     BloodGroup,
     BloodRequest,
     DonationRecord,
@@ -34,7 +33,7 @@ from app.schemas import (
     normalize_email_address,
     normalize_full_name,
     normalize_hospital_name,
-    normalize_phone_number,
+
 )
 from app.security.dependencies import (
     ensure_utc,
@@ -486,7 +485,12 @@ def signup_platform_user(
 def request_password_reset(
     payload: ForgotPasswordPayload,
     db: Session = Depends(get_request_db),
+    settings: Settings = Depends(get_request_settings),
 ) -> dict[str, object]:
+    # Without email delivery, the only way to get a token is to return it. That is acceptable on
+    # a laptop. On a public server it would let anyone reset anyone's password, so there the
+    # token is never returned.
+    local_token_allowed = settings.app_env != "production"
     user = db.scalar(select(User).where(User.email == payload.email))
     if user is None or not user.is_active:
         return {
@@ -508,6 +512,15 @@ def request_password_reset(
     )
     db.commit()
 
+    if not local_token_allowed:
+        return {
+            "message": (
+                "Password reset emails are not configured on this server. "
+                "Please ask the administrator to reset your password."
+            ),
+            "smtp_configured": False,
+            "reset_token": None,
+        }
     return {
         "message": (
             "One-time password reset token generated (valid for 15 minutes). "
@@ -1139,7 +1152,7 @@ _FALLBACK_REVIEWS: tuple[str, ...] = (
 def _estimate_traffic_eta(straight_km: float, donor_id: int) -> dict[str, object]:
     """Estimate road distance, local area traffic condition, and travel minutes to reach donor."""
     road_km = round(max(0.4, straight_km * 1.32), 1)
-    ist_hour = (datetime.now(timezone.utc).hour + 5) % 24
+    ist_hour = datetime.now(timezone(timedelta(hours=5, minutes=30))).hour
     zone_mod = (donor_id + ist_hour) % 3
     if (8 <= ist_hour <= 11) or (17 <= ist_hour <= 21) or zone_mod == 0:
         traffic_status = "Heavy Area Traffic"
@@ -1268,6 +1281,26 @@ def submit_donor_review_and_nature(
     donor = db.get(DonorProfile, donor_id)
     if donor is None:
         raise HTTPException(status_code=404, detail="Donor profile not found.")
+    # Anyone signed in could otherwise rewrite any donor's rating. Only the people who dealt
+    # with this donor on a request may review them: the requester, the hospital that posted
+    # it, or an administrator.
+    if current_user.role != UserRole.ADMIN.value:
+        involved = db.scalar(
+            select(DonorResponse.id)
+            .join(BloodRequest, BloodRequest.id == DonorResponse.request_id)
+            .outerjoin(Hospital, Hospital.id == BloodRequest.hospital_id)
+            .where(
+                DonorResponse.donor_id == donor.id,
+                (BloodRequest.requester_user_id == current_user.id)
+                | (Hospital.user_id == current_user.id),
+            )
+            .limit(1)
+        )
+        if involved is None:
+            raise HTTPException(
+                status_code=403,
+                detail="You can review donors who responded to one of your requests.",
+            )
     donor.availability_rating = round(payload.availability_rating, 1)
     donor.donor_nature = payload.donor_nature.strip()
     donor.donor_review = payload.donor_review.strip()
@@ -1326,6 +1359,24 @@ def build_whatsapp_coordination_link(
                 f"Donor blood group {donor.blood_group} is not compatible with "
                 f"recipient group {payload.blood_group.value}."
             ),
+        )
+    elig = evaluate_donor(
+        dob=donor.dob,
+        weight_kg=donor.weight_kg,
+        sex=donor.sex,
+        last_donation_date=donor.last_donation_date,
+        deferred_until=donor.deferred_until,
+        today=date.today(),
+    )
+    if not elig.eligible:
+        raise HTTPException(
+            status_code=409,
+            detail="This donor is not eligible today: " + " ".join(elig.reasons),
+        )
+    if donor.id in find_committed_donor_ids(db):
+        raise HTTPException(
+            status_code=409,
+            detail="This donor is already committed to another urgent request (24h cooldown).",
         )
 
     donor.times_contacted = (donor.times_contacted or 0) + 1

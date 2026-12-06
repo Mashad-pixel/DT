@@ -9,6 +9,7 @@ services:
     envVars:
       - key: APP_ENV
         value: production
+      # Set to "true" only for a deliberate public demo. Demo accounts use a known password.
       - key: ENABLE_DEMO_DATA
         value: "false"
       - key: SECRET_KEY

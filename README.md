@@ -145,6 +145,8 @@ Copy `.env.example` to `.env` and adjust as needed. `.env` is git-ignored and mu
 | `WHATSAPP_TEMPLATE_LANGUAGE` | `en` | Language code of that template |
 | `MAX_FAILED_LOGIN_ATTEMPTS` | `5` | Failed logins before a temporary lockout |
 | `ACCOUNT_LOCKOUT_MINUTES` | `15` | Length of the lockout |
+| `ENABLE_DEMO_DATA` | *(on in development, off in production)* | Load demo accounts and sample data. Set `true` to demo production, `false` to turn off |
+| `DEMO_TEST_PHONE` | *(empty)* | Indian mobile for WhatsApp testing; assigned to the demo donor only |
 | `LOGIN_RATE_LIMIT_ATTEMPTS` | `10` | Login attempts allowed per window |
 | `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window length |
 
@@ -161,7 +163,15 @@ Copy `.env.example` to `.env` and adjust as needed. `.env` is git-ignored and mu
 
 ## Demo Data
 
-When the database is empty and `APP_ENV` is not `testing`, the server seeds demo data on startup: 6 hospitals, 36 donors across all eight blood groups, and 6 urgent blood requests.
+Demo data is controlled by one setting, `ENABLE_DEMO_DATA`:
+
+- **Local development (default):** on. The server loads the demo dataset at startup, before the first request, so the site is never empty. It adds only what is missing, so it is safe to restart.
+- **Production (default):** off. Nothing is seeded and the demo endpoints return 404.
+- **Override:** set `ENABLE_DEMO_DATA=true` to demonstrate a production deployment, or `false` to run any environment with no sample data.
+
+For WhatsApp testing, set `DEMO_TEST_PHONE` in your local `.env` to an Indian mobile number. The demo donor (Aarav Kulkarni) then uses that number, so invitations you send to the demo donor reach your phone. The number is never written into the source code. Unset, the demo donor gets a random number.
+
+The dataset contains 6 hospitals, 36 donors across all eight blood groups, and 6 urgent blood requests. The sign-in screen shows the demo accounts as one-click buttons whenever demo data is on.
 
 Demo accounts (both use the same password):
 
@@ -173,6 +183,7 @@ Demo accounts (both use the same password):
 You can also seed or add data at any time:
 
 - `POST /demo/seed` loads the base dataset if it is missing (safe to repeat).
+- `GET /demo/status` reports whether demo data is on and lists the demo accounts.
 - `POST /api/hub/generate-demo` adds a fresh batch of donors and requests near a chosen location.
 
 **Change or remove the demo accounts before any public deployment.**
@@ -373,7 +384,7 @@ If the Cloud API is not configured, or a send fails, the app returns a plain Wha
 
 Before deploying:
 
-1. Remove or change the demo accounts (see Demo Data).
+1. Keep `ENABLE_DEMO_DATA` as `false` unless you are deliberately running a public demo, and change the demo accounts before any real use (see Demo Data).
 2. Restrict or remove the public hub endpoints that expose personal data (see Known Limitations).
 3. Check Render's documentation on file storage. SQLite data on a free instance may not persist across redeploys or restarts, so use a persistent disk or a hosted database for real use.
 

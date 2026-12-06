@@ -19,13 +19,13 @@ from app.models import (
     UserRole,
 )
 from app.schemas import BloodRequestCreate
+from app.config import get_settings
 from app.security.passwords import hash_password
 from app.services.request_service import create_urgent_request
 
 DEMO_PASSWORD = "DemoUser#2026"
 DEMO_HOSPITAL_EMAIL = "hospital@bloodmatch.org"
 DEMO_DONOR_EMAIL = "donor@bloodmatch.org"
-DEMO_PHONE = "+919036042601"  # Use "9036042601" instead if your app does not expect "+91"
 _BASE_LAT = 12.9716
 _BASE_LON = 77.5946
 
@@ -110,14 +110,23 @@ _CACHED_DEMO_HASH: str | None = None
 
 
 def generate_random_10digit_phone(db: Session) -> str:
-    """Return the fixed demo phone if available, otherwise a unique Indian mobile number."""
-    if db.scalar(select(User.id).where(User.phone == DEMO_PHONE)) is None:
-        return DEMO_PHONE
-
+    """Return a unique, randomly generated Indian mobile number in +91 form."""
     while True:
         phone = f"+91{secrets.choice('6789')}{secrets.randbelow(1_000_000_000):09d}"
         if db.scalar(select(User.id).where(User.phone == phone)) is None:
             return phone
+
+
+def demo_donor_phone(db: Session) -> str:
+    """Return the number for the demo donor: DEMO_TEST_PHONE when set and free, else a random one.
+
+    The demo donor is the account that receives WhatsApp invitations during testing, so the
+    configured test number goes here. Nothing is hardcoded in the source.
+    """
+    test_phone = get_settings().demo_test_phone
+    if test_phone and db.scalar(select(User.id).where(User.phone == test_phone)) is None:
+        return test_phone
+    return generate_random_10digit_phone(db)
 
 def _get_demo_hash() -> str:
     global _CACHED_DEMO_HASH
@@ -194,7 +203,7 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
     ) in _DEMO_DONORS:
         if db.scalar(select(User.id).where(User.email == email)) is not None:
             continue
-        phone = generate_random_10digit_phone(db)
+        phone = demo_donor_phone(db) if email == DEMO_DONOR_EMAIL else generate_random_10digit_phone(db)
         donor_user = User(
             name=raw_name[:1].upper() + raw_name[1:],
             email=email,

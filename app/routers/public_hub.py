@@ -50,6 +50,7 @@ from app.services.matching import (
     find_committed_donor_ids,
 )
 from app.security.passwords import unusable_password_hash
+from app.routers.platform import normalize_india_mobile
 from app.services.emergency_response import EmergencyResponseError, apply_invited_donor_decision
 from app.services.request_service import create_urgent_request
 
@@ -122,11 +123,26 @@ async def _production_hub_guard(
         )
         if not owner:
             raise HTTPException(status_code=403, detail="Only the requester or hospital can complete this request.")
-    elif request.method != "POST" or not path.endswith("/issues"):
-        if current_user.role != "admin":
-            raise HTTPException(status_code=403, detail="Administrator access is required for this legacy hub endpoint.")
+    elif path.endswith("/search-banks") or path.endswith("/issues"):
+        # Bank search and the issues list hold no donor personal data, so any signed-in user may use them.
+        return
+    elif current_user.role != "admin":
+        # Donor directories (overview, search-donors, donors-within-5km) expose names and phone numbers.
+        raise HTTPException(status_code=403, detail="Administrator access is required for this legacy hub endpoint.")
 
 router = APIRouter(prefix="/api/hub", tags=["Interactive Website Hub"], dependencies=[Depends(_production_hub_guard)])
+
+
+def _canonical_phone(raw: str) -> str:
+    """Store Indian mobiles as +91XXXXXXXXXX, the same form the platform signup uses.
+
+    Without this, the same person typing "9000000001" on the website and "+919000000001"
+    in the app would get two accounts. Other numbers keep the generic format check.
+    """
+    try:
+        return normalize_india_mobile(raw)
+    except ValueError:
+        return normalize_phone_number(raw)
 
 
 class AskBloodPayload(BaseModel):
@@ -151,7 +167,7 @@ class AskBloodPayload(BaseModel):
     @field_validator("contact_phone")
     @classmethod
     def check_phone(cls, v: str) -> str:
-        return normalize_phone_number(v)
+        return _canonical_phone(v)
 
 
 class QuickDonateRegisterPayload(BaseModel):
@@ -183,7 +199,7 @@ class QuickDonateRegisterPayload(BaseModel):
     @field_validator("phone")
     @classmethod
     def check_donor_phone(cls, v: str) -> str:
-        return normalize_phone_number(v)
+        return _canonical_phone(v)
 
     @field_validator("email")
     @classmethod
@@ -264,7 +280,7 @@ class EmergencyContactDonorPayload(BaseModel):
     @field_validator("contact_phone")
     @classmethod
     def check_req_phone(cls, v: str) -> str:
-        return normalize_phone_number(v)
+        return _canonical_phone(v)
 
 
 class DonorDecisionPayload(BaseModel):
@@ -549,9 +565,8 @@ def ask_for_blood_public(
         select(Hospital).where(Hospital.name == payload.requester_name)
     )
     if existing_hosp is not None:
-        existing_hosp.latitude = payload.latitude
-        existing_hosp.longitude = payload.longitude
-        db.flush()
+        # This route is public. Reuse the account but never change its stored location.
+        # The request itself carries the requester's coordinates.
         owner_user_id = existing_hosp.user_id
     else:
         token = uuid.uuid4().hex[:8]
@@ -575,7 +590,7 @@ def ask_for_blood_public(
             name=payload.requester_name,
             latitude=payload.latitude,
             longitude=payload.longitude,
-            verified=True,
+            verified=False,  # Anyone can post here, so the listing is never marked verified.
         )
         db.add(hosp)
         db.commit()
@@ -805,7 +820,10 @@ def donate_to_request_public(
 def generate_demo_data_endpoint(
     payload: DemoGeneratePayload = DemoGeneratePayload(),
     db: Session = Depends(get_request_db),
+    settings=Depends(get_request_settings),
 ) -> dict[str, object]:
+    if not settings.demo_data_enabled:
+        raise HTTPException(status_code=404, detail="Demo data is disabled on this server.")
     from seed import generate_extra_demo_batch, seed_demo_dataset
 
     if payload.mode == "ensure":
@@ -966,6 +984,25 @@ def emergency_contact_donor(
             status_code=400,
             detail=f"Donor ({donor.blood_group}) is not compatible with {payload.blood_group.value}.",
         )
+    # The website hides ineligible donors, but the server must enforce the same rules.
+    elig = evaluate_donor(
+        dob=donor.dob,
+        weight_kg=donor.weight_kg,
+        sex=donor.sex,
+        last_donation_date=donor.last_donation_date,
+        deferred_until=donor.deferred_until,
+        today=date.today(),
+    )
+    if not elig.eligible:
+        raise HTTPException(
+            status_code=409,
+            detail="This donor is not eligible today: " + " ".join(elig.reasons),
+        )
+    if donor.id in find_committed_donor_ids(db):
+        raise HTTPException(
+            status_code=409,
+            detail="This donor is already committed to another urgent request (24h cooldown).",
+        )
 
     # Create or update requester Hospital anchor
     existing_hosp = db.scalar(
@@ -998,7 +1035,7 @@ def emergency_contact_donor(
             name=payload.requester_name,
             latitude=payload.latitude,
             longitude=payload.longitude,
-            verified=True,
+            verified=False,  # Public requesters are never listed as verified blood banks.
         )
         db.add(hosp)
         db.flush()

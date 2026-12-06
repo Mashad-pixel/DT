@@ -260,6 +260,13 @@
             <button type="button" class="nav-link" id="auth-switch-forgot">Forgot</button>
           </div>
 
+          <!-- Demo accounts: shown only when the server has demo data enabled -->
+          <div id="demo-accounts-panel" class="hidden" style="background:var(--surface-2);border:1px dashed var(--accent-border);border-radius:var(--radius-md);padding:0.85rem;margin-bottom:1rem;">
+            <strong style="display:block;font-size:0.9rem;margin-bottom:0.25rem;">Demo accounts</strong>
+            <p class="section-sub" style="font-size:0.8rem;margin:0 0 0.6rem;">Sample hospitals and donors are loaded on this server. Choose one to fill in the login form, then press Sign In.</p>
+            <div id="demo-accounts-list" style="display:flex;gap:0.5rem;flex-wrap:wrap;"></div>
+          </div>
+
           <!-- Login Form -->
           <form id="form-login">
             <div class="form-group">
@@ -856,6 +863,52 @@
         <div style="display:flex;gap:0.5rem;margin-bottom:1.3rem;flex-wrap:wrap;">
           <button id="tab-donor-dashboard" type="button" class="btn btn-primary btn-sm">Donor Dashboard</button>
           <button id="tab-donor-register" type="button" class="btn btn-outline btn-sm">Register / Edit Donor Profile</button>
+          <button id="tab-donor-checklist" type="button" class="btn btn-outline btn-sm">Donation Checklist</button>
+        </div>
+
+        <!-- DONATION CHECKLIST -->
+        <div id="subview-donor-checklist" class="card hidden" style="max-width:760px;">
+          <h2>Before You Donate: Checklist</h2>
+          <p class="section-sub">Use this list to prepare. Tick each item as you go; your ticks are saved on this device. This is general guidance. The blood centre&rsquo;s medical screening makes the final decision.</p>
+
+          <div style="display:flex;align-items:center;gap:0.75rem;margin:1rem 0 0.25rem;flex-wrap:wrap;">
+            <strong id="checklist-progress-text">0 of 0 ready</strong>
+            <button id="btn-checklist-reset" type="button" class="btn btn-outline btn-sm">Clear ticks</button>
+            <button id="btn-checklist-to-eligibility" type="button" class="btn btn-primary btn-sm">Check my eligibility</button>
+          </div>
+          <div style="height:8px;background:var(--surface-2);border-radius:999px;overflow:hidden;margin-bottom:0.5rem;">
+            <div id="checklist-progress-bar" style="height:100%;width:0%;background:var(--success);transition:width 0.3s ease;"></div>
+          </div>
+
+            <h3 style="font-size:1rem;margin:1.1rem 0 0.45rem;">1. Bring with you</h3>
+            <label class="checklist-item"><input type="checkbox" data-check="bring-id" /><span><span style="display:block;">A valid photo ID</span><span class="form-hint" style="display:block;margin-top:0.15rem;">Commonly accepted: Aadhaar, PAN card, driving licence, voter ID or passport. Check the centre&rsquo;s list.</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="bring-phone" /><span><span style="display:block;">Your mobile phone, with your number</span><span class="form-hint" style="display:block;margin-top:0.15rem;">The centre may call or message you about results or follow-up.</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="bring-meds" /><span><span style="display:block;">A list of your current medicines</span><span class="form-hint" style="display:block;margin-top:0.15rem;">Include tablets, injections, inhalers and supplements. Some need a waiting period.</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="bring-contact" /><span><span style="display:block;">An emergency contact who can reach you</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="bring-clothes" /><span><span style="display:block;">Loose clothing with sleeves that roll up easily</span></span></label>
+            <h3 style="font-size:1rem;margin:1.1rem 0 0.45rem;">2. Check before you go</h3>
+            <label class="checklist-item"><input type="checkbox" data-check="chk-age" /><span><span style="display:block;">You are between 18 and 65 years old</span><span class="form-hint" style="display:block;margin-top:0.15rem;">App rule. The blood centre may apply its own limits.</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="chk-weight" /><span><span style="display:block;">You weigh at least 50 kg</span><span class="form-hint" style="display:block;margin-top:0.15rem;">App rule. Weigh yourself at home if you are unsure.</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="chk-wait" /><span><span style="display:block;">Enough time has passed since your last donation</span><span class="form-hint" style="display:block;margin-top:0.15rem;">App rule: 90 days after a donation for men, 120 days for women. Follow the centre&rsquo;s guideline if it differs.</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="chk-deferral" /><span><span style="display:block;">You are not on a temporary deferral</span><span class="form-hint" style="display:block;margin-top:0.15rem;">If a deferral date is set in your profile, you cannot donate before it.</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="chk-health" /><span><span style="display:block;">You feel well, with no fever, cold, cough, diarrhoea or infection</span><span class="form-hint" style="display:block;margin-top:0.15rem;">Postpone and reschedule if you are unwell on the day.</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="chk-tattoo" /><span><span style="display:block;">You have no recent tattoo, piercing or acupuncture, or you know the waiting period</span><span class="form-hint" style="display:block;margin-top:0.15rem;">Many centres require a wait after these. Ask before you go.</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="chk-pregnancy" /><span><span style="display:block;">You are not pregnant, and you have asked about any recent childbirth or breastfeeding</span><span class="form-hint" style="display:block;margin-top:0.15rem;">Do not donate while pregnant. Ask the centre about recent childbirth.</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="chk-travel" /><span><span style="display:block;">You have mentioned any recent travel abroad to the centre</span><span class="form-hint" style="display:block;margin-top:0.15rem;">Some destinations and infections need a deferral.</span></span></label>
+            <h3 style="font-size:1rem;margin:1.1rem 0 0.45rem;">3. On the day</h3>
+            <label class="checklist-item"><input type="checkbox" data-check="day-meal" /><span><span style="display:block;">You have eaten a proper meal in the last few hours</span><span class="form-hint" style="display:block;margin-top:0.15rem;">Do not donate on an empty stomach.</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="day-water" /><span><span style="display:block;">You have drunk plenty of water or other fluids</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="day-sleep" /><span><span style="display:block;">You had a good night&rsquo;s sleep</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="day-alcohol" /><span><span style="display:block;">You have not drunk alcohol in the last 24 hours</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="day-tell" /><span><span style="display:block;">You will tell the staff about any illness, medicine or recent treatment</span></span></label>
+            <h3 style="font-size:1rem;margin:1.1rem 0 0.45rem;">4. After donating</h3>
+            <label class="checklist-item"><input type="checkbox" data-check="after-rest" /><span><span style="display:block;">You rest for at least 10 to 15 minutes before leaving</span><span class="form-hint" style="display:block;margin-top:0.15rem;">Stand up slowly. If you feel dizzy or faint, lie down and tell the staff at once.</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="after-snack" /><span><span style="display:block;">You eat a snack and drink fluids</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="after-dressing" /><span><span style="display:block;">You keep the dressing on for as long as the staff advise</span></span></label>
+            <label class="checklist-item"><input type="checkbox" data-check="after-lifting" /><span><span style="display:block;">You avoid heavy lifting and strenuous exercise for the rest of the day</span></span></label>
+
+          <h3 style="font-size:1rem;margin:1.1rem 0 0.45rem;">If you are called in an emergency</h3>
+          <p class="section-sub" style="margin-bottom:0.4rem;">Accept only if you can get to the hospital in time. Bring your ID. If you cannot come, decline or cancel in the app straight away so the requester can contact the next donor.</p>
         </div>
 
         <!-- DONOR DASHBOARD (SECTION 9) -->
