@@ -242,7 +242,14 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         settings: Settings = request.app.state.settings
         if not settings.demo_data_enabled:
             return {"enabled": False, "quick_generator": False, "accounts": []}
-        from seed import DEMO_DONOR_EMAIL, DEMO_HOSPITAL_EMAIL, DEMO_PASSWORD
+        from seed import (
+            DEMO_ADMIN_EMAIL,
+            DEMO_DONOR_ALT_EMAIL,
+            DEMO_DONOR_EMAIL,
+            DEMO_HOSPITAL_ALT_EMAIL,
+            DEMO_HOSPITAL_EMAIL,
+            DEMO_PASSWORD,
+        )
 
         return {
             "enabled": True,
@@ -257,10 +264,31 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                     "password": DEMO_PASSWORD,
                 },
                 {
+                    "role": "hospital",
+                    "label": "Demo hospital (St. John's)",
+                    "description": "St. John's Emergency Care. Active O+ critical request with donor responses.",
+                    "email": DEMO_HOSPITAL_ALT_EMAIL,
+                    "password": DEMO_PASSWORD,
+                },
+                {
                     "role": "donor",
-                    "label": "Demo donor",
+                    "label": "Demo donor (O-)",
                     "description": "Aarav Kulkarni (O-). Sees requests matched to him in the donor inbox.",
                     "email": DEMO_DONOR_EMAIL,
+                    "password": DEMO_PASSWORD,
+                },
+                {
+                    "role": "donor",
+                    "label": "Demo donor (O+)",
+                    "description": "Karthik Shetty (O+). Eligible donor with O+ alerts and donation history.",
+                    "email": DEMO_DONOR_ALT_EMAIL,
+                    "password": DEMO_PASSWORD,
+                },
+                {
+                    "role": "admin",
+                    "label": "Demo admin",
+                    "description": "Dr. Kavita Rao. Full platform oversight, donor directory, and issue reports.",
+                    "email": DEMO_ADMIN_EMAIL,
                     "password": DEMO_PASSWORD,
                 },
             ],

@@ -42,7 +42,7 @@ def test_demo_status_reports_accounts_when_enabled_and_hides_them_when_disabled(
     with TestClient(create_app(_settings(tmp_path, "on"))) as client:
         status = client.get("/demo/status").json()
         assert status["enabled"] is True
-        assert {a["role"] for a in status["accounts"]} == {"hospital", "donor"}
+        assert {a["role"] for a in status["accounts"]} == {"hospital", "donor", "admin"}
         assert status["quick_generator"] is True
 
     with TestClient(create_app(_settings(tmp_path, "off", enable_demo_data=False))) as client:
@@ -274,3 +274,13 @@ def test_test_phone_goes_to_the_demo_donor_only(tmp_path: Path, monkeypatch: pyt
         assert client.get("/api/platform/profile", headers=hospital_hdr).json()["phone"] != test_phone
         phones = [d for d in client.get("/api/hub/overview").json()["donors"] if d["phone"] == test_phone]
         assert len(phones) == 1
+def test_demo_admin_and_extended_demo_records_are_seeded(tmp_path: Path) -> None:
+    settings = _settings(tmp_path, "demo-extended", app_env="development")
+    with TestClient(create_app(settings)) as client:
+        admin_hdr = _login(client, "admin@bloodmatch.org")
+        overview = client.get("/api/hub/overview", headers=admin_hdr).json()
+        assert overview["stats"]["total_donors"] == 36
+        assert overview["stats"]["open_requests"] == 6
+        assert overview["stats"]["units_fulfilled_total"] >= 4
+        issues = client.get("/api/hub/issues", headers=admin_hdr).json()
+        assert len(issues) >= 3

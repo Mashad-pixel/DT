@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from app.config import Settings
 from app.models import (
     BiologicalSex,
     BloodGroup,
@@ -964,8 +965,9 @@ def search_donors_within_5km(
 def emergency_contact_donor(
     payload: EmergencyContactDonorPayload,
     db: Session = Depends(get_request_db),
+    settings: Settings = Depends(get_request_settings),
 ) -> dict[str, object]:
-    from seed import generate_random_10digit_phone
+    from seed import DEMO_CONTACT_PHONE, generate_random_10digit_phone
 
     donor = db.scalar(
         select(DonorProfile)
@@ -1082,12 +1084,17 @@ def emergency_contact_donor(
     db.commit()
     db.refresh(req)
 
-    whatsapp_digits = "".join(ch for ch in donor.user.phone if ch.isdigit())
+    target_phone = (
+        settings.demo_test_phone or DEMO_CONTACT_PHONE
+        if settings.demo_data_enabled and donor.user.email.endswith("@bloodmatch.org")
+        else donor.user.phone
+    )
+    whatsapp_digits = "".join(ch for ch in target_phone if ch.isdigit())
     return {
         "request_id": req.id,
         "donor_id": donor.id,
         "donor_name": donor.user.name,
-        "donor_phone": donor.user.phone,
+        "donor_phone": target_phone,
         "whatsapp_digits": whatsapp_digits,
         "message_text": generated_msg,
         "respond_query": f"?respond={req.id}&donor={donor.id}",

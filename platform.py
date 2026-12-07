@@ -1459,11 +1459,23 @@ def build_whatsapp_coordination_link(
     db.commit()
     db.refresh(req)
 
-    donor_10 = extract_india_10_digits(donor.user.phone)
+    from seed import DEMO_CONTACT_PHONE
+
+    target_phone = (
+        settings.demo_test_phone or DEMO_CONTACT_PHONE
+        if settings.demo_data_enabled and donor.user.email.endswith("@bloodmatch.org")
+        else donor.user.phone
+    )
+    donor_10 = extract_india_10_digits(target_phone)
     digits = (
         f"91{donor_10}"
         if len(donor_10) == 10
-        else "".join(ch for ch in donor.user.phone if ch.isdigit())
+        else "".join(ch for ch in target_phone if ch.isdigit())
+    )
+    requester_contact = (
+        settings.demo_test_phone or DEMO_CONTACT_PHONE
+        if settings.demo_data_enabled and current_user.email.endswith("@bloodmatch.org")
+        else current_user.phone
     )
 
     patient_name = req.patient_name or current_user.name
@@ -1479,7 +1491,7 @@ def build_whatsapp_coordination_link(
         f"about {liters_for_packs(payload.units_needed):.2f} L)\n"
         f"Hospital: {payload.hospital_name} ({payload.hospital_location})\n"
         f"{reason_message_line}"
-        f"Requester Contact: {current_user.phone}\n\n"
+        f"Requester Contact: {requester_contact}\n\n"
         "Please reply to confirm whether you can donate. Thank you."
     )
 
@@ -1500,7 +1512,7 @@ def build_whatsapp_coordination_link(
             hospital_name=payload.hospital_name,
             hospital_location=payload.hospital_location,
             reason=reason_text,
-            requester_phone=current_user.phone,
+            requester_phone=requester_contact,
         )
         result = send_emergency_invite(settings, invite)
         if result.delivered:
