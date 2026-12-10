@@ -28,6 +28,7 @@ from app.routers.hospitals import router as hospitals_router
 from app.routers.platform import router as platform_router
 from app.routers.public_hub import router as public_hub_router
 from app.routers.requests import router as requests_router
+from app.routers.needs import router as needs_router
 from app.routers.whatsapp import router as whatsapp_router
 from app.schemas import HealthResponse
 from app.security.dependencies import get_request_db
@@ -301,6 +302,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     application.include_router(public_hub_router)
     application.include_router(platform_router)
     application.include_router(whatsapp_router)
+    application.include_router(needs_router)
 
     return application
 

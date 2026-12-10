@@ -64,6 +64,29 @@ class RequestStatus(StrEnum):
     CLOSED = "closed"
 
 
+class SourcePreference(StrEnum):
+    BANK = "bank"
+    DONOR = "donor"
+    EITHER = "either"
+
+
+class ProofStatus(StrEnum):
+    NONE = "none"
+    SUBMITTED = "submitted"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+
+
+class PlanStatus(StrEnum):
+    ACTIVE = "active"
+    PAUSED = "paused"
+    CANCELLED = "cancelled"
+    COMPLETED = "completed"
+
+
+MAX_PLAN_SESSIONS: int = 104
+
+
 class DonorResponseStatus(StrEnum):
     NOTIFIED = "notified"
     ACCEPTED = "accepted"
@@ -393,6 +416,14 @@ class BloodRequest(Base):
             name="ck_blood_requests_status_valid",
         ),
         Index("ix_blood_requests_status_group", "status", "blood_group"),
+        CheckConstraint(
+            "source_preference IN ('bank', 'donor', 'either')",
+            name="ck_blood_requests_source_preference_valid",
+        ),
+        CheckConstraint(
+            "proof_status IN ('none', 'submitted', 'verified', 'rejected')",
+            name="ck_blood_requests_proof_status_valid",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -474,12 +505,137 @@ class BloodRequest(Base):
         server_default=func.now(),
     )
 
+    source_preference: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+        default=SourcePreference.EITHER.value,
+        server_default=text("'either'"),
+    )
+    proof_status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=ProofStatus.NONE.value,
+        server_default=text("'none'"),
+        index=True,
+    )
+    proof_file_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    proof_stored_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    proof_content_type: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    proof_uploaded_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    proof_reviewed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    proof_review_note: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    plan_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("recurring_need_plans.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    plan_session_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
     hospital: Mapped["Hospital"] = relationship("Hospital", back_populates="blood_requests")
     donor_responses: Mapped[list["DonorResponse"]] = relationship(
         "DonorResponse",
         back_populates="request",
         cascade="all, delete-orphan",
         passive_deletes=True,
+    )
+
+
+class RecurringNeedPlan(Base):
+    """A hospital's standing need for blood: units every N days, for a set number of sessions.
+
+    Sessions are created as ordinary BloodRequest rows shortly before each date, so donors are
+    asked only close to the time they are needed and each session is checked for eligibility
+    on its own date.
+    """
+
+    __tablename__ = "recurring_need_plans"
+    __table_args__ = (
+        CheckConstraint(
+            f"blood_group IN {BLOOD_GROUP_SQL_VALUES}",
+            name="ck_recurring_need_plans_blood_group_valid",
+        ),
+        CheckConstraint("units_per_session >= 1", name="ck_recurring_need_plans_units_min"),
+        CheckConstraint("frequency_days >= 1", name="ck_recurring_need_plans_frequency_min"),
+        CheckConstraint(
+            f"total_sessions >= 1 AND total_sessions <= {MAX_PLAN_SESSIONS}",
+            name="ck_recurring_need_plans_sessions_range",
+        ),
+        CheckConstraint(
+            "sessions_created >= 0 AND sessions_created <= total_sessions",
+            name="ck_recurring_need_plans_created_range",
+        ),
+        CheckConstraint(
+            "source_preference IN ('bank', 'donor', 'either')",
+            name="ck_recurring_need_plans_source_valid",
+        ),
+        CheckConstraint(
+            "status IN ('active', 'paused', 'cancelled', 'completed')",
+            name="ck_recurring_need_plans_status_valid",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hospital_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("hospitals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    requester_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    patient_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    blood_group: Mapped[str] = mapped_column(String(5), nullable=False)
+    units_per_session: Mapped[int] = mapped_column(Integer, nullable=False)
+    frequency_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_sessions: Mapped[int] = mapped_column(Integer, nullable=False)
+    sessions_created: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    session_time: Mapped[str] = mapped_column(
+        String(5), nullable=False, default="09:00", server_default=text("'09:00'")
+    )
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    source_preference: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+        default=SourcePreference.EITHER.value,
+        server_default=text("'either'"),
+    )
+    urgency: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=RequestUrgency.NORMAL.value,
+        server_default=text("'normal'"),
+    )
+    radius_km: Mapped[float] = mapped_column(
+        Float, nullable=False, default=10.0, server_default=text("10.0")
+    )
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    contact_phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=PlanStatus.ACTIVE.value,
+        server_default=text("'active'"),
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utc_now,
+        server_default=func.now(),
     )
 
 
@@ -535,7 +691,7 @@ class DonorResponse(Base):
 
 
 class IssueReport(Base):
-    """User-submitted app issues from the Redobin settings drawer."""
+    """User-submitted app issues from the Vitalink settings drawer."""
 
     __tablename__ = "issue_reports"
 

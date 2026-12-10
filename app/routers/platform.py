@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.config import Settings
 from app.models import (
+    SourcePreference,
     AuthSession,
     BloodGroup,
     BloodRequest,
@@ -43,6 +44,9 @@ from app.security.dependencies import (
 )
 from app.security.jwt import create_access_token
 from app.security.passwords import hash_password, unusable_password_hash, validate_password_strength
+from app.services.alerts import alert_compatible_donors
+from app.services.schedule import reference_date_for
+from app.timeutil import check_needed_by
 from app.services.compatibility import can_donate, compatible_donor_groups
 from app.services.eligibility import age_on, evaluate_donor
 from app.services.geo import haversine_km
@@ -170,7 +174,7 @@ def _pick_nearest_suggested_hospital(
     tok = uuid.uuid4().hex[:8]
     rand_phone = generate_random_10digit_phone(db)
     h_user = User(
-        name="Redoin Regional Blood Bank",
+        name="Vitalink Regional Blood Bank",
         email=f"autobank.{tok}@redoin.local",
         phone=rand_phone,
         password_hash=unusable_password_hash(),
@@ -181,7 +185,7 @@ def _pick_nearest_suggested_hospital(
     db.flush()
     hosp = Hospital(
         user_id=h_user.id,
-        name="Redoin Regional Blood Bank",
+        name="Vitalink Regional Blood Bank",
         latitude=round(latitude + 0.008, 5),
         longitude=round(longitude + 0.008, 5),
         verified=True,
@@ -313,6 +317,12 @@ class DetailedEmergencyRequestPayload(BaseModel):
     emergency_description: Optional[str] = Field(default=None, max_length=1000)
     required_at: Optional[datetime] = None
     urgency: RequestUrgency = RequestUrgency.CRITICAL
+
+    @field_validator("required_at")
+    @classmethod
+    def validate_needed_by(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return check_needed_by(value)
+    source_preference: SourcePreference = SourcePreference.EITHER
 
     @field_validator("patient_name")
     @classmethod
@@ -588,13 +598,14 @@ def get_my_full_profile(
     db: Session = Depends(get_request_db),
 ) -> dict[str, object]:
     donor = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
-    resolved_age = current_user.age or (age_on(donor.dob, date.today()) if donor else 24)
+    # Unknown details are returned as null. They are never filled in with guesses.
+    resolved_age = current_user.age or (age_on(donor.dob, date.today()) if donor else None)
     resolved_gender = (
         current_user.gender
         if current_user.gender in ("male", "female")
-        else (donor.sex if donor and donor.sex in ("male", "female") else "male")
+        else (donor.sex if donor and donor.sex in ("male", "female") else None)
     )
-    resolved_bg = current_user.blood_group or (donor.blood_group if donor else "O+")
+    resolved_bg = current_user.blood_group or (donor.blood_group if donor else None)
     return {
         "id": current_user.id,
         "name": current_user.name,
@@ -706,6 +717,11 @@ def _serialize_request_card(req: BloodRequest) -> dict[str, object]:
         "longitude": req.longitude,
         "status": req.status,
         "tracking_stage": stage,
+        "source_preference": req.source_preference,
+        "proof_status": req.proof_status,
+        "proof_uploaded": req.proof_stored_name is not None,
+        "plan_id": req.plan_id,
+        "plan_session_number": req.plan_session_number,
         "matched_count": len(req.donor_responses),
         "accepted_count": sum(
             1
@@ -810,28 +826,28 @@ def submit_detailed_emergency_request(
     from seed import generate_random_10digit_phone
 
     _expire_overdue_requests(db)
-    donor_self = db.scalar(select(DonorProfile).where(DonorProfile.user_id == current_user.id))
 
-    resolved_name = payload.patient_name or current_user.name
-    resolved_age = (
-        payload.patient_age
-        if payload.patient_age is not None
-        else (current_user.age or (age_on(donor_self.dob, date.today()) if donor_self else 24))
-    )
-    resolved_gender = (
-        payload.patient_gender
-        if payload.patient_gender in ("male", "female")
-        else (
-            current_user.gender
-            if current_user.gender in ("male", "female")
-            else (donor_self.sex if donor_self else "male")
+    # Patient details are never guessed. The blood group, age and gender must come from the form.
+    if payload.blood_group is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Choose the patient's blood group. It is never guessed.",
         )
-    )
-    resolved_bg = (
-        payload.blood_group.value
-        if payload.blood_group is not None
-        else (current_user.blood_group or (donor_self.blood_group if donor_self else "O+"))
-    )
+    if payload.patient_age is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Enter the patient's age.",
+        )
+    if payload.patient_gender not in ("male", "female"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Choose the patient's gender.",
+        )
+
+    resolved_name = payload.patient_name or "Patient (name not given)"
+    resolved_age = payload.patient_age
+    resolved_gender = payload.patient_gender
+    resolved_bg = payload.blood_group.value
     resolved_phone = payload.contact_phone or normalize_india_mobile(current_user.phone)
     resolved_required_at = (
         ensure_utc(payload.required_at)
@@ -938,66 +954,31 @@ def submit_detailed_emergency_request(
         emergency_description=resolved_description,
         message_text=formatted_summary[:500],
         required_at=resolved_required_at,
-        tracking_stage="Finding Donors",
+        tracking_stage="Routed to Blood Bank"
+        if payload.source_preference == SourcePreference.BANK
+        else "Finding Donors",
+        source_preference=payload.source_preference.value,
     )
     db.add(req)
     db.flush()
 
-    # Notify consenting, compatible, available, eligible nearby donors (within 20 km alert zone)
-    today = date.today()
-    allowed_groups = set(compatible_donor_groups(resolved_bg))
-    candidate_donors = list(
-        db.scalars(
-            select(DonorProfile)
-            .join(User, User.id == DonorProfile.user_id)
-            .where(
-                User.is_active.is_(True),
-                DonorProfile.available.is_(True),
-                DonorProfile.contact_consent.is_(True),
-                DonorProfile.blood_group.in_(allowed_groups),
-            )
-        ).all()
-    )
-
+    # Notify consenting, compatible, available, eligible nearby donors (within 20 km alert zone).
+    # Donors are judged on the day the blood is needed. Bank-only requests alert no donors.
+    routed_to_bank = payload.source_preference == SourcePreference.BANK
     notified_count = 0
-    for donor in candidate_donors:
-        if donor.user_id == current_user.id:
-            continue
-        dist = haversine_km(
-            payload.latitude, payload.longitude, donor.latitude, donor.longitude
+    if not routed_to_bank:
+        notified_count = alert_compatible_donors(
+            db,
+            request_id=req.id,
+            blood_group=resolved_bg,
+            units_needed=payload.units_needed,
+            latitude=payload.latitude,
+            longitude=payload.longitude,
+            reference_date=reference_date_for(resolved_required_at, date.today()),
+            hospital_label=hosp_label,
+            patient_label=f"{resolved_name} ({resolved_age} yrs, {gender_title})",
+            exclude_user_id=current_user.id,
         )
-        if dist > 20.0:
-            continue
-        elig = evaluate_donor(
-            dob=donor.dob,
-            weight_kg=donor.weight_kg,
-            sex=donor.sex,
-            last_donation_date=donor.last_donation_date,
-            deferred_until=donor.deferred_until,
-            today=today,
-        )
-        if not elig.eligible:
-            continue
-
-        db.add(
-            DonorResponse(
-                request_id=req.id,
-                donor_id=donor.id,
-                status=DonorResponseStatus.NOTIFIED.value,
-            )
-        )
-        db.add(
-            UserNotification(
-                user_id=donor.user_id,
-                request_id=req.id,
-                title=f"Urgent {resolved_bg} Blood Needed ({round(dist, 1)} km)",
-                message=(
-                    f"{hosp_label} requires {payload.units_needed} pack(s) of "
-                    f"{resolved_bg} blood for {resolved_name} ({resolved_age} yrs, {gender_title})."
-                ),
-            )
-        )
-        notified_count += 1
 
     db.commit()
     db.refresh(req)
@@ -1013,8 +994,12 @@ def submit_detailed_emergency_request(
             "verified": bool(hosp.verified),
         },
         "notified_donors_count": notified_count,
+        "routed_to_blood_bank": routed_to_bank,
         "confirmation_message": (
-            f"Emergency Request {req_code} created at {hosp_label}. "
+            f"Emergency Request {req_code} created at {hosp_label}. Routed to a blood bank; "
+            "no donors were alerted."
+            if routed_to_bank
+            else f"Emergency Request {req_code} created at {hosp_label}. "
             f"Alerted {notified_count} consenting compatible donor(s) in-app."
         ),
     }
@@ -1400,11 +1385,13 @@ def build_whatsapp_coordination_link(
         )
         hosp = _pick_nearest_suggested_hospital(db, req_lat, req_lon)
         req_code = f"REQ-{date.today().year}-{secrets.randbelow(9000) + 1000}"
-        p_age = payload.patient_age if payload.patient_age is not None else (current_user.age or 24)
-        p_gender = current_user.gender if current_user.gender in ("male", "female") else "male"
-        g_label = "Female" if p_gender == "female" else "Male"
+        # Unknown patient details are written as "not given", never guessed.
+        p_age = payload.patient_age if payload.patient_age is not None else current_user.age
+        p_age_text = f"{p_age} yrs" if p_age is not None else "age not given"
+        p_gender = current_user.gender if current_user.gender in ("male", "female") else None
+        g_label = {"female": "Female", "male": "Male"}.get(p_gender, "gender not given")
         short_msg = (
-            f"{current_user.name} ({p_age} yrs, {g_label}) urgently needs "
+            f"{current_user.name} ({p_age_text}, {g_label}) urgently needs "
             f"{payload.units_needed} pack(s) of {payload.blood_group.value} blood at {payload.hospital_name}."
         )
         if reason_text:
@@ -1479,14 +1466,15 @@ def build_whatsapp_coordination_link(
     )
 
     patient_name = req.patient_name or current_user.name
-    patient_age_val = payload.patient_age if payload.patient_age is not None else (req.patient_age or 24)
-    patient_sex_label = "Female" if (req.patient_sex or "male") == "female" else "Male"
+    patient_age_val = payload.patient_age if payload.patient_age is not None else req.patient_age
+    patient_age_text = f"{patient_age_val} yrs" if patient_age_val is not None else "age not given"
+    patient_sex_label = {"female": "Female", "male": "Male"}.get(req.patient_sex, "gender not given")
 
     # Plain-text message. It contains no website links, so nothing in it opens the site.
     reason_message_line = f"Reason / how it happened: {reason_text}\n" if reason_text else ""
     message = (
-        "REDOIN EMERGENCY BLOOD NEED\n"
-        f"Patient: {patient_name} ({patient_age_val} yrs, {patient_sex_label})\n"
+        "VITALINK EMERGENCY BLOOD NEED\n"
+        f"Patient: {patient_name} ({patient_age_text}, {patient_sex_label})\n"
         f"Blood Needed: {payload.blood_group.value} ({payload.units_needed} pack(s), "
         f"about {liters_for_packs(payload.units_needed):.2f} L)\n"
         f"Hospital: {payload.hospital_name} ({payload.hospital_location})\n"
@@ -1567,7 +1555,7 @@ def register_or_update_donor_section(
     resolved_bg = (
         payload.blood_group.value
         if payload.blood_group is not None
-        else (current_user.blood_group or (donor.blood_group if donor else "O+"))
+        else (current_user.blood_group or (donor.blood_group if donor else None))
     )
     resolved_gender = (
         payload.gender
@@ -1575,9 +1563,19 @@ def register_or_update_donor_section(
         else (
             current_user.gender
             if current_user.gender in ("male", "female")
-            else (donor.sex if donor else "male")
+            else (donor.sex if donor else None)
         )
     )
+    if resolved_bg is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Choose your blood group. It is never guessed.",
+        )
+    if resolved_gender not in ("male", "female"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Choose your gender.",
+        )
     resolved_age = (
         payload.age
         if payload.age is not None

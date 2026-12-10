@@ -62,7 +62,7 @@ def _create_emergency(client: TestClient, requester_headers: dict[str, str]) -> 
     res = client.post(
         "/api/platform/emergency-requests",
         headers=requester_headers,
-        json={
+        json={"patient_age": 40, "patient_gender": "male", 
             "units_needed": 2,
             "blood_group": "A+",
             "manual_hospital_name": "Sunrise Trauma Care Hospital",
@@ -295,7 +295,7 @@ def test_message_has_no_website_links_and_no_fake_buttons(scenario: dict[str, An
     assert "http" not in message
     assert "respond=" not in message
     assert "ACCEPT NEED" not in message
-    assert "REDOIN" in message
+    assert "VITALINK" in message
 
 
 def test_cloud_api_sends_template_with_two_signed_quick_reply_buttons(

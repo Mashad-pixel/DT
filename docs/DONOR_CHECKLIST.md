@@ -1,6 +1,6 @@
 # Donor Checklist: What to Have Before You Donate Blood
 
-This checklist is general guidance for people who donate blood through Redobin. It is not medical advice. The blood centre's medical screening makes the final decision on the day.
+This checklist is general guidance for people who donate blood through Vitalink. It is not medical advice. The blood centre's medical screening makes the final decision on the day.
 
 The app's eligibility rules are preliminary. The app checks age, weight, the waiting period after your last donation, and any temporary deferral. Your blood centre may apply its own guideline. If the two differ, follow the centre.
 
@@ -62,4 +62,4 @@ At the centre you will normally have your ID checked, complete a short confident
 
 Accept a request in the app only if you can reach the hospital in time. Bring your ID. If you cannot come, decline or cancel in the app straight away, so the requester can contact the next donor.
 
-*Redobin screens for blood-group compatibility and preliminary eligibility only. Final screening always takes place at a licensed blood donation centre or hospital.*
+*Vitalink screens for blood-group compatibility and preliminary eligibility only. Final screening always takes place at a licensed blood donation centre or hospital.*

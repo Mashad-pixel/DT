@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Redobin — Emergency Blood Donor Finder & Voluntary Donation Platform
+   Vitalink — Emergency Blood Donor Finder & Voluntary Donation Platform
    Modular Vanilla JavaScript Controller (Zero Frameworks, Zero Emojis)
    Features:
    - Fixed +91 10-Digit India Mobile Normalization
@@ -21,7 +21,7 @@
   // 36-hour cache window renewed on tab close/hide guarantees >= 24 hours after closing
   const CACHE_TTL_MS = 36 * 60 * 60 * 1000;
 
-  const IDB_NAME = "RedobinLaptopStore";
+  const IDB_NAME = "VitalinkLaptopStore";
   const IDB_STORE = "app_cache";
 
   const TRACKING_STAGE_ORDER = [
@@ -995,6 +995,8 @@
      ------------------------------------------------------------------------ */
   const ALL_VIEW_IDS = [
     "view-location-exit",
+    "view-recurring",
+    "view-proof-review",
     "view-auth",
     "view-home",
     "view-request-blood",
@@ -1049,6 +1051,13 @@
     for (let i = 0; i < authEls.length; i++) {
       authEls[i].classList.toggle("hidden", !isLogged);
     }
+    const role = isLogged ? state.user.role : null;
+    document.querySelectorAll(".hospital-only").forEach(function (el) {
+      el.classList.toggle("hidden", role !== "hospital");
+    });
+    document.querySelectorAll(".admin-only").forEach(function (el) {
+      el.classList.toggle("hidden", role !== "admin");
+    });
     const navBtn = $("nav-auth-btn");
     if (navBtn) {
       if (isLogged) {
@@ -1066,20 +1075,14 @@
     const el = $(targetId);
     if (!el || !state.user) return;
     const u = state.user;
-    const genderLabel = u.gender === "female" ? "Female" : "Male";
+    const genderLabel = u.gender === "female" ? "Female" : u.gender === "male" ? "Male" : "";
     const tenDigits = sanitizeIndia10Digits(u.phone_digits || u.phone);
     el.innerHTML =
-      '<span class="blood-badge">' +
-      escapeHtml(u.blood_group || "O+") +
-      "</span>" +
+      (u.blood_group ? '<span class="blood-badge">' + escapeHtml(u.blood_group) + "</span>" : "") +
       '<strong style="font-size:0.9rem;">' +
       escapeHtml(u.name) +
       "</strong>" +
-      '<span class="pill pill-stage">' +
-      escapeHtml(u.age || 24) +
-      " yrs · " +
-      genderLabel +
-      "</span>" +
+      (u.age ? '<span class="pill pill-stage">' + escapeHtml(u.age) + " yrs" + (genderLabel ? " · " + genderLabel : "") + "</span>" : "") +
       '<span style="font-size:0.82rem;color:var(--text-muted);">+91 ' +
       escapeHtml(tenDigits) +
       "</span>";
@@ -1089,7 +1092,7 @@
     closeDrawer();
     if (viewKey !== "find-donors") state.searchCenter = null;
 
-    const protectedViews = ["home", "request-blood", "donate-blood", "profile"];
+    const protectedViews = ["home", "request-blood", "donate-blood", "profile", "recurring", "proof-review"];
     if (!state.token && protectedViews.indexOf(viewKey) !== -1) {
       state.currentView = "auth";
       showOnlySection("view-auth");
@@ -1135,6 +1138,17 @@
     if (viewKey === "profile") {
       showOnlySection("view-profile");
       loadProfileEditor();
+      return;
+    }
+    if (viewKey === "recurring") {
+      showOnlySection("view-recurring");
+      prepareRecurringForm();
+      loadRecurringPlans();
+      return;
+    }
+    if (viewKey === "proof-review") {
+      showOnlySection("view-proof-review");
+      loadProofReviews();
       return;
     }
   }
@@ -1763,9 +1777,11 @@
     if ($("er-suggested-hosp-name")) $("er-suggested-hosp-name").textContent = hospName;
     if ($("er-suggested-hosp-meta")) $("er-suggested-hosp-meta").textContent = hospMeta;
 
-    const genderLabel = u.gender === "female" ? "Female" : "Male";
-    const ageVal = u.age || 24;
-    const bgVal = u.blood_group || "O+";
+    const genderChoice = document.querySelector('input[name="er-gender"]:checked');
+    const genderLabel = genderChoice ? (genderChoice.value === "female" ? "Female" : "Male") : "gender not set";
+    const ageField = $("er-patient-age") ? $("er-patient-age").value.trim() : "";
+    const ageVal = ageField ? ageField : "age not set";
+    const bgVal = ($("er-blood-group") && $("er-blood-group").value) || "blood group not set";
     const tenDigits = sanitizeIndia10Digits(u.phone_digits || u.phone);
     const perPack = Number(state.litersPerPack) || 0.45;
     const reason = readEmergencyDescription();
@@ -1933,12 +1949,18 @@
 
     updateDescriptionCounter();
     updateLitersDisplay();
+    bindNeedsFeatures();
 
     const erForm = $("form-emergency-detailed");
     if (erForm) {
       erForm.addEventListener("submit", async function (ev) {
         ev.preventDefault();
         const description = readEmergencyDescription();
+        const patient = readPatientDetails();
+        if (patient.error) {
+          showToast(patient.error, "error");
+          return;
+        }
         if (description.length < 10) {
           showToast(
             "Please say why blood is needed and how it happened (at least 10 characters).",
@@ -1953,6 +1975,7 @@
         const lon = hosp ? hosp.longitude : state.coords.longitude;
 
         try {
+          const needs = neededByPayload();
           const res = await apiFetch("/api/platform/emergency-requests", {
             method: "POST",
             body: {
@@ -1961,6 +1984,12 @@
               latitude: lat,
               longitude: lon,
               emergency_description: description,
+              source_preference: $("er-source") ? $("er-source").value : "either",
+              patient_name: patient.name,
+              blood_group: patient.blood_group,
+              patient_age: patient.age,
+              patient_gender: patient.gender,
+              ...needs,
             },
           });
 
@@ -1979,6 +2008,8 @@
 
           const confCard = $("er-confirmation-card");
           if (confCard) confCard.classList.remove("hidden");
+          if ($("er-proof-status")) $("er-proof-status").textContent = "";
+          if ($("er-proof-file")) $("er-proof-file").value = "";
           $("er-created-code").textContent = created.request_code;
           $("er-confirmation-msg").textContent = res.confirmation_message;
           $("er-summary-preview").textContent = res.summary_text;
@@ -2005,6 +2036,436 @@
         state.selectedRadiusKm = 5;
         syncRadiusPillUI();
         navigateTo("find-donors");
+      });
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Needs: needed-by time, source preference, proof of need, recurring plans
+     ------------------------------------------------------------------------ */
+  function readPatientDetails() {
+    const name = $("er-patient-name") ? $("er-patient-name").value.trim() : "";
+    const bloodGroup = $("er-blood-group") ? $("er-blood-group").value : "";
+    const ageRaw = $("er-patient-age") ? $("er-patient-age").value.trim() : "";
+    const genderInput = document.querySelector('input[name="er-gender"]:checked');
+    const age = ageRaw === "" ? NaN : Number(ageRaw);
+    if (!bloodGroup) {
+      return { error: "Choose the patient's blood group. It is never guessed." };
+    }
+    if (!Number.isInteger(age) || age < 0 || age > 120) {
+      return { error: "Enter the patient's age (0 to 120)." };
+    }
+    if (!genderInput) {
+      return { error: "Choose the patient's gender." };
+    }
+    return {
+      name: name || null,
+      blood_group: bloodGroup,
+      age: age,
+      gender: genderInput.value,
+    };
+  }
+
+  /* Accessible replacements for the browser's confirm() and prompt() dialogs. */
+  function askConfirm(options) {
+    return new Promise(function (resolve) {
+      const confirmBtn = document.createElement("button");
+      confirmBtn.type = "button";
+      confirmBtn.className = options.danger ? "btn btn-danger" : "btn btn-primary";
+      confirmBtn.textContent = options.confirmLabel || "Confirm";
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "btn btn-outline";
+      cancelBtn.textContent = "Keep as it is";
+      const body = document.createElement("div");
+      const text = document.createElement("p");
+      text.className = "section-sub";
+      text.textContent = options.message;
+      const actions = document.createElement("div");
+      actions.className = "modal-actions";
+      actions.appendChild(cancelBtn);
+      actions.appendChild(confirmBtn);
+      body.appendChild(text);
+      body.appendChild(actions);
+      openModalNode(options.title, body);
+      confirmBtn.addEventListener("click", function () { closeModal(); resolve(true); });
+      cancelBtn.addEventListener("click", function () { closeModal(); resolve(false); });
+      setTimeout(function () { confirmBtn.focus(); }, 0);
+    });
+  }
+
+  function askReason(options) {
+    return new Promise(function (resolve) {
+      const body = document.createElement("div");
+      const label = document.createElement("label");
+      label.textContent = options.label;
+      label.setAttribute("for", "modal-reason");
+      const field = document.createElement("textarea");
+      field.id = "modal-reason";
+      field.rows = 3;
+      field.maxLength = 300;
+      field.placeholder = options.placeholder || "";
+      const error = document.createElement("p");
+      error.className = "field-error";
+      error.setAttribute("role", "alert");
+      const actions = document.createElement("div");
+      actions.className = "modal-actions";
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "btn btn-outline";
+      cancelBtn.textContent = "Cancel";
+      const submitBtn = document.createElement("button");
+      submitBtn.type = "button";
+      submitBtn.className = "btn btn-danger";
+      submitBtn.textContent = options.confirmLabel || "Submit";
+      actions.appendChild(cancelBtn);
+      actions.appendChild(submitBtn);
+      body.appendChild(label);
+      body.appendChild(field);
+      body.appendChild(error);
+      body.appendChild(actions);
+      openModalNode(options.title, body);
+      setTimeout(function () { field.focus(); }, 0);
+      submitBtn.addEventListener("click", function () {
+        const value = field.value.trim();
+        if (!value) {
+          error.textContent = "Please write a reason. It is shown to the hospital.";
+          field.focus();
+          return;
+        }
+        closeModal();
+        resolve(value);
+      });
+      cancelBtn.addEventListener("click", function () { closeModal(); resolve(null); });
+    });
+  }
+
+  function openModalNode(title, node) {
+    const overlay = $("app-modal");
+    if (!overlay) return;
+    $("modal-title").textContent = title;
+    const host = $("modal-body");
+    host.innerHTML = "";
+    host.appendChild(node);
+    overlay.classList.remove("hidden");
+  }
+
+  function isoDateLocal(d) {
+    const pad = function (n) { return String(n).padStart(2, "0"); };
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+
+  function fmtWhen(iso) {
+    try {
+      return new Date(iso).toLocaleString("en-IN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "Asia/Kolkata",
+      });
+    } catch (_err) {
+      return String(iso || "");
+    }
+  }
+
+  function neededByPayload() {
+    const choice = $("er-needed-by") ? $("er-needed-by").value : "within-6h";
+    if (choice === "within-6h") return {};
+    let when = new Date();
+    if (choice === "tomorrow") {
+      when.setDate(when.getDate() + 1);
+      when.setHours(9, 0, 0, 0);
+    } else {
+      const raw = $("er-needed-at") ? $("er-needed-at").value : "";
+      if (!raw) throw new Error("Pick the date and time the blood is needed.");
+      when = new Date(raw);
+    }
+    if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
+      throw new Error("The needed-by time must be in the future.");
+    }
+    return { required_at: when.toISOString() };
+  }
+
+  async function uploadEmergencyProof() {
+    const ctx = state.activeEmergencyContext;
+    const input = $("er-proof-file");
+    if (!ctx || !ctx.request_id) {
+      showToast("Submit the request first, then add its proof.", "error");
+      return;
+    }
+    if (!input || !input.files || !input.files[0]) {
+      showToast("Choose a PDF, JPG or PNG file first.", "error");
+      return;
+    }
+    const form = new FormData();
+    form.append("file", input.files[0]);
+    try {
+      const res = await apiFetch("/api/needs/requests/" + ctx.request_id + "/proof", {
+        method: "POST",
+        body: form,
+      });
+      $("er-proof-status").textContent =
+        "Uploaded " + (res.proof_file_name || "file") + ". An administrator will review it.";
+      showToast("Proof of need uploaded.", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  function prepareRecurringForm() {
+    if ($("rp-start") && !$("rp-start").value) {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      $("rp-start").value = isoDateLocal(tomorrow);
+      $("rp-start").min = isoDateLocal(new Date());
+    }
+  }
+
+  async function saveRecurringPlan(ev) {
+    ev.preventDefault();
+    const val = function (id) { return $(id) ? $(id).value : ""; };
+    if (!val("rp-start")) {
+      showToast("Choose the first session date.", "error");
+      return;
+    }
+    const body = {
+      patient_name: val("rp-patient").trim() || null,
+      blood_group: val("rp-blood"),
+      units_per_session: Number(val("rp-units")),
+      frequency_days: Number(val("rp-frequency")),
+      start_date: val("rp-start"),
+      session_time: val("rp-time") || "09:00",
+      urgency: val("rp-urgency"),
+      source_preference: val("rp-source"),
+      radius_km: Number(val("rp-radius") || 10),
+      contact_phone: null,
+      notes: val("rp-notes").trim() || null,
+    };
+    if (val("rp-duration") === "end") {
+      body.end_date = val("rp-end") || null;
+    } else {
+      body.total_sessions = Number(val("rp-sessions"));
+    }
+    try {
+      const plan = await apiFetch("/api/needs/plans", { method: "POST", body: body });
+      showToast(
+        "Plan saved. " + plan.sessions_created + " session(s) are scheduled now.",
+        "success"
+      );
+      await loadRecurringPlans();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  async function loadRecurringPlans() {
+    const box = $("recurring-plan-list");
+    if (!box) return;
+    box.innerHTML = '<p class="section-sub">Loading your plans...</p>';
+    try {
+      const plans = await apiFetch("/api/needs/plans");
+      if (!plans.length) {
+        box.innerHTML = '<p class="section-sub">No recurring plans yet.</p>';
+        return;
+      }
+      box.innerHTML = plans.map(renderRecurringPlanCard).join("");
+    } catch (err) {
+      box.innerHTML = "";
+      showToast(err.message, "error");
+    }
+  }
+
+  function renderRecurringPlanCard(p) {
+    const actions = [];
+    if (p.status === "active") {
+      actions.push(planButton(p.id, "paused", "Pause"));
+    }
+    if (p.status === "paused") {
+      actions.push(planButton(p.id, "active", "Resume"));
+    }
+    if (p.status === "active" || p.status === "paused") {
+      actions.push(planButton(p.id, "cancelled", "Cancel plan"));
+    }
+    const sessions = p.sessions
+      .map(function (s) {
+        return (
+          "<li>Session " + escapeHtml(s.session_number) + ": " +
+          escapeHtml(fmtWhen(s.required_at)) + " · " +
+          escapeHtml(s.status) + " · " + escapeHtml(s.tracking_stage) + "</li>"
+        );
+      })
+      .join("");
+    return (
+      '<div class="card" style="margin-bottom:0.8rem;">' +
+      "<h3 style=\"margin:0 0 0.3rem;\">" + escapeHtml(p.patient_name || "Patient") + " · " +
+      escapeHtml(p.blood_group) + " · " + escapeHtml(p.units_per_session) +
+      " unit(s) every " + escapeHtml(p.frequency_days) + " day(s)</h3>" +
+      '<p class="section-sub">' + escapeHtml(p.total_sessions) + " session(s) in total · " +
+      escapeHtml(p.sessions_created) + " scheduled so far · Status: " + escapeHtml(p.status) + "</p>" +
+      '<p class="section-sub">Next session: ' +
+      (p.next_session_at ? escapeHtml(fmtWhen(p.next_session_at)) : "none") + "</p>" +
+      "<ul>" + (sessions || "<li>No sessions yet. They appear about a week ahead.</li>") + "</ul>" +
+      '<div style="display:flex;gap:0.5rem;flex-wrap:wrap;">' + actions.join("") + "</div>" +
+      "</div>"
+    );
+  }
+
+  function planButton(planId, status, label) {
+    return (
+      '<button type="button" class="btn btn-outline btn-sm" data-plan-id="' +
+      escapeHtml(planId) + '" data-plan-action="' + escapeHtml(status) + '">' +
+      escapeHtml(label) + "</button>"
+    );
+  }
+
+  async function changeRecurringPlan(planId, status) {
+    try {
+      await apiFetch("/api/needs/plans/" + planId, { method: "PATCH", body: { status: status } });
+      showToast("Plan updated.", "success");
+      await loadRecurringPlans();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  async function loadProofReviews() {
+    const box = $("proof-review-list");
+    if (!box) return;
+    const filter = $("pr-filter") ? $("pr-filter").value : "submitted";
+    box.innerHTML = '<p class="section-sub">Loading...</p>';
+    try {
+      const items = await apiFetch("/api/needs/admin/proofs?proof_status=" + encodeURIComponent(filter));
+      if (!items.length) {
+        box.innerHTML = '<p class="section-sub">Nothing to show here.</p>';
+        return;
+      }
+      box.innerHTML = items.map(renderProofItem).join("");
+    } catch (err) {
+      box.innerHTML = "";
+      showToast(err.message, "error");
+    }
+  }
+
+  function renderProofItem(item) {
+    const reviewButtons =
+      item.proof_status === "submitted"
+        ? '<button type="button" class="btn btn-primary btn-sm" data-proof-action="verify" data-request-id="' +
+          escapeHtml(item.request_id) + '">Verify</button>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-proof-action="reject" data-request-id="' +
+          escapeHtml(item.request_id) + '">Reject</button>'
+        : "";
+    return (
+      '<div class="card" style="margin-bottom:0.8rem;">' +
+      "<strong>" + escapeHtml(item.request_code) + "</strong> · " +
+      escapeHtml(item.hospital_name || "Hospital") + " · " + escapeHtml(item.blood_group) +
+      " × " + escapeHtml(item.units_needed) +
+      '<p class="section-sub">File: ' + escapeHtml(item.proof_file_name || "") +
+      (item.proof_uploaded_at ? " · uploaded " + escapeHtml(fmtWhen(item.proof_uploaded_at)) : "") +
+      " · Request: " + escapeHtml(item.request_status) + " (" + escapeHtml(item.tracking_stage) + ")</p>" +
+      (item.proof_review_note ? '<p class="section-sub">Note: ' + escapeHtml(item.proof_review_note) + "</p>" : "") +
+      '<div style="display:flex;gap:0.5rem;flex-wrap:wrap;">' +
+      '<button type="button" class="btn btn-outline btn-sm" data-proof-action="view" data-request-id="' +
+      escapeHtml(item.request_id) + '">View file</button>' + reviewButtons + "</div></div>"
+    );
+  }
+
+  async function openProofFile(requestId) {
+    try {
+      const res = await fetch("/api/needs/requests/" + requestId + "/proof", {
+        headers: { Authorization: "Bearer " + state.token },
+      });
+      if (!res.ok) throw new Error("Could not open the proof file.");
+      const blob = await res.blob();
+      window.open(URL.createObjectURL(blob), "_blank", "noopener");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  async function reviewProof(requestId, decision) {
+    let note = null;
+    if (decision === "reject") {
+      note = await askReason({
+        title: "Reject proof of need",
+        label: "Why is this proof not accepted? The hospital will see this reason.",
+        placeholder: "e.g. The document does not name the patient.",
+        confirmLabel: "Reject and close request",
+      });
+      if (note === null) return;
+    }
+    try {
+      await apiFetch("/api/needs/admin/requests/" + requestId + "/proof-review", {
+        method: "POST",
+        body: { decision: decision, note: note },
+      });
+      showToast(
+        decision === "verify" ? "Proof verified." : "Proof rejected. The request is closed.",
+        "success"
+      );
+      await loadProofReviews();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  function bindNeedsFeatures() {
+    ["er-patient-name", "er-blood-group", "er-patient-age"].forEach(function (id) {
+      if ($(id)) {
+        $(id).addEventListener("input", refreshEmergencyAutoPreview);
+        $(id).addEventListener("change", refreshEmergencyAutoPreview);
+      }
+    });
+    document.querySelectorAll('input[name="er-gender"]').forEach(function (el) {
+      el.addEventListener("change", refreshEmergencyAutoPreview);
+    });
+    if ($("er-needed-by")) {
+      $("er-needed-by").addEventListener("change", function () {
+        $("er-needed-at").classList.toggle("hidden", this.value !== "later");
+      });
+    }
+    if ($("btn-er-proof-upload")) {
+      $("btn-er-proof-upload").addEventListener("click", uploadEmergencyProof);
+    }
+    if ($("rp-duration")) {
+      $("rp-duration").addEventListener("change", function () {
+        const endMode = this.value === "end";
+        $("rp-sessions").classList.toggle("hidden", endMode);
+        $("rp-end").classList.toggle("hidden", !endMode);
+      });
+    }
+    if ($("form-recurring-plan")) {
+      $("form-recurring-plan").addEventListener("submit", saveRecurringPlan);
+    }
+    if ($("recurring-plan-list")) {
+      $("recurring-plan-list").addEventListener("click", function (ev) {
+        const btn = ev.target.closest("[data-plan-action]");
+        if (!btn) return;
+        const status = btn.getAttribute("data-plan-action");
+        const planId = btn.getAttribute("data-plan-id");
+        if (status === "cancelled") {
+          askConfirm({
+            title: "Cancel this recurring need?",
+            message: "Open sessions will be closed and donors will no longer be asked for them. This cannot be undone.",
+            confirmLabel: "Cancel plan",
+            danger: true,
+          }).then(function (ok) {
+            if (ok) changeRecurringPlan(planId, status);
+          });
+          return;
+        }
+        changeRecurringPlan(planId, status);
+      });
+    }
+    if ($("pr-filter")) {
+      $("pr-filter").addEventListener("change", loadProofReviews);
+    }
+    if ($("proof-review-list")) {
+      $("proof-review-list").addEventListener("click", function (ev) {
+        const btn = ev.target.closest("[data-proof-action]");
+        if (!btn) return;
+        const requestId = btn.getAttribute("data-request-id");
+        const action = btn.getAttribute("data-proof-action");
+        if (action === "view") openProofFile(requestId);
+        else reviewProof(requestId, action);
       });
     }
   }
@@ -2405,7 +2866,7 @@
           await apiFetch("/api/platform/donors/" + donorObj.donor_id + "/review", {
             method: "POST",
             body: {
-              availability_rating: Number($("rev-rating").value) || 4.8,
+              availability_rating: Number($("rev-rating").value),
               donor_nature: $("rev-nature").value,
               donor_review: $("rev-text").value.trim(),
             },
@@ -2607,7 +3068,7 @@
                   ? ctx.patient_age
                   : state.user && state.user.age
                   ? state.user.age
-                  : 24,
+                  : null,
               hospital_name:
                 ctx.hospital_name ||
                 (nearestHosp ? nearestHosp.name : "Suggested Regional Hospital"),
@@ -3288,7 +3749,7 @@
           await apiFetch("/api/hub/issues", {
             method: "POST",
             body: {
-              reporter_name: (state.user && state.user.name) || "Redoin User",
+              reporter_name: (state.user && state.user.name) || "Vitalink User",
               description: $("iss-desc").value.trim(),
             },
           });
@@ -3307,7 +3768,7 @@
       "Privacy Policy",
       '<div style="font-size:0.88rem;color:var(--text-muted);display:flex;flex-direction:column;gap:0.7rem;">' +
         "<p><strong>1. Local Laptop Storage &amp; 24h+ Cache:</strong> Your account data is persisted in your local SQLite database and cached locally for at least 24 hours after closing—passwords are never cached.</p>" +
-        "<p><strong>2. Public Donor Protection:</strong> Redoin never exposes donors’ exact residential addresses or exact GPS coordinates publicly.</p>" +
+        "<p><strong>2. Public Donor Protection:</strong> Vitalink never exposes donors’ exact residential addresses or exact GPS coordinates publicly.</p>" +
         "<p><strong>3. Password &amp; Session Security:</strong> Passwords are hashed server-side using Argon2id. Sessions can be revoked anytime via Log Out.</p>" +
         "</div>"
     );
@@ -3318,8 +3779,8 @@
     openModal(
       "Terms and Conditions",
       '<div style="font-size:0.88rem;color:var(--text-muted);display:flex;flex-direction:column;gap:0.7rem;">' +
-        "<p><strong>1. Emergency Use Only:</strong> Redoin is strictly for genuine medical blood emergencies in India (+91). Immediately after blood transfer, the patient must visit a qualified doctor.</p>" +
-        "<p><strong>2. Medical Screening Authority:</strong> Blood-group matching on Redoin is preliminary. Licensed hospital clinicians hold sole authority to crossmatch and clear any donation.</p>" +
+        "<p><strong>1. Emergency Use Only:</strong> Vitalink is strictly for genuine medical blood emergencies in India (+91). Immediately after blood transfer, the patient must visit a qualified doctor.</p>" +
+        "<p><strong>2. Medical Screening Authority:</strong> Blood-group matching on Vitalink is preliminary. Licensed hospital clinicians hold sole authority to crossmatch and clear any donation.</p>" +
         "</div>"
     );
   }
@@ -3534,7 +3995,7 @@
     panel.classList.remove("hidden");
   }
 
-  async function bootRedobinApp() {
+  async function bootVitalinkApp() {
     initThemeEngine();
     initPullToRefresh();
     bindCacheLifecycleHooks();
@@ -3575,8 +4036,8 @@
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bootRedobinApp);
+    document.addEventListener("DOMContentLoaded", bootVitalinkApp);
   } else {
-    bootRedobinApp();
+    bootVitalinkApp();
   }
 })();

@@ -1,12 +1,13 @@
 """Business logic for urgent hospital blood requests, matching notifications, and donor responses."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import (
     BloodGroup,
+    SourcePreference,
     BloodRequest,
     DonorProfile,
     DonorResponse,
@@ -26,6 +27,7 @@ from app.schemas import (
     RequestMatchesResponse,
 )
 from app.services.geo import haversine_km
+from app.services.schedule import reference_date_for, to_utc
 from app.services.matching import find_committed_donor_ids, find_matches_for_request
 
 _URGENCY_SORT_ORDER: dict[str, int] = {
@@ -84,6 +86,12 @@ def _build_request_summary(
         matched_count=matched_count,
         accepted_count=accepted_count,
         created_at=req.created_at,
+        tracking_stage=req.tracking_stage,
+        source_preference=req.source_preference,
+        required_at=to_utc(req.required_at) if req.required_at is not None else None,
+        proof_status=req.proof_status,
+        plan_id=req.plan_id,
+        plan_session_number=req.plan_session_number,
     )
 
 
@@ -102,6 +110,7 @@ def create_urgent_request(
 
     lat = data.latitude if data.latitude is not None else hospital.latitude
     lon = data.longitude if data.longitude is not None else hospital.longitude
+    routed_to_bank = data.source_preference == SourcePreference.BANK
 
     blood_request = BloodRequest(
         hospital_id=hospital.id,
@@ -113,21 +122,35 @@ def create_urgent_request(
         latitude=lat,
         longitude=lon,
         status=RequestStatus.OPEN.value,
+        source_preference=data.source_preference.value,
+        required_at=to_utc(data.required_at) if data.required_at is not None else None,
     )
+    if routed_to_bank:
+        blood_request.tracking_stage = "Routed to Blood Bank"
     db.add(blood_request)
     db.flush()
 
-    outcome = find_matches_for_request(db, blood_request=blood_request)
     created_responses: list[DonorResponse] = []
-    for item in outcome.candidates:
-        resp = DonorResponse(
-            request_id=blood_request.id,
-            donor_id=item.donor.id,
-            status=DonorResponseStatus.NOTIFIED.value,
-            responded_at=None,
+    effective_radius_km = blood_request.radius_km
+    radius_expanded = False
+    if not routed_to_bank:
+        # Donors are judged on the day the blood is needed, not only today.
+        outcome = find_matches_for_request(
+            db,
+            blood_request=blood_request,
+            today=reference_date_for(blood_request.required_at, date.today()),
         )
-        db.add(resp)
-        created_responses.append(resp)
+        effective_radius_km = outcome.effective_radius_km
+        radius_expanded = outcome.radius_expanded
+        for item in outcome.candidates:
+            resp = DonorResponse(
+                request_id=blood_request.id,
+                donor_id=item.donor.id,
+                status=DonorResponseStatus.NOTIFIED.value,
+                responded_at=None,
+            )
+            db.add(resp)
+            created_responses.append(resp)
 
     db.commit()
     db.refresh(blood_request)
@@ -136,8 +159,8 @@ def create_urgent_request(
         blood_request,
         hospital_name=hospital.name,
         responses=created_responses,
-        effective_radius_km=outcome.effective_radius_km,
-        radius_expanded=outcome.radius_expanded,
+        effective_radius_km=effective_radius_km,
+        radius_expanded=radius_expanded,
     )
 
 

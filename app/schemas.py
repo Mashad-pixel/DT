@@ -16,8 +16,11 @@ from app.models import (
     RequestStatus,
     RequestUrgency,
     UserRole,
+    SourcePreference,
+    MAX_PLAN_SESSIONS,
 )
 from app.security.passwords import validate_password_strength
+from app.timeutil import check_needed_by, check_plan_start
 
 _PHONE_STRIP_RE = re.compile(r"[\s\-\(\)\.]")
 _PHONE_VALID_RE = re.compile(r"^\+?[0-9]{7,15}$")
@@ -413,6 +416,14 @@ class BloodRequestCreate(BaseModel):
         default=None, ge=-180.0, le=180.0, allow_inf_nan=False
     )
 
+    source_preference: SourcePreference = SourcePreference.EITHER
+    required_at: Optional[datetime] = None
+
+    @field_validator("required_at")
+    @classmethod
+    def validate_needed_by(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return check_needed_by(value)
+
     @model_validator(mode="after")
     def validate_coordinate_pair(self) -> "BloodRequestCreate":
         if (self.latitude is None) != (self.longitude is None):
@@ -450,6 +461,12 @@ class BloodRequestSummary(BaseModel):
     matched_count: int = 0
     accepted_count: int = 0
     created_at: datetime
+    tracking_stage: str = "Request Submitted"
+    source_preference: str = "either"
+    required_at: Optional[datetime] = None
+    proof_status: str = "none"
+    plan_id: Optional[int] = None
+    plan_session_number: Optional[int] = None
 
     @field_validator("created_at")
     @classmethod
@@ -522,3 +539,71 @@ class DonorRespondResult(BaseModel):
     units_fulfilled: int
     responded_at: datetime
 
+
+
+# ---------------------------------------------------------------------------
+# Recurring need plans and proof-of-need review
+# ---------------------------------------------------------------------------
+
+SESSION_TIME_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class RecurringPlanCreate(BaseModel):
+    """Hospital's standing need: units every N days, for a set number of sessions or until an end date."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    patient_name: Optional[str] = Field(default=None, max_length=150)
+    blood_group: BloodGroup
+    units_per_session: int = Field(ge=1, le=50)
+    frequency_days: int = Field(ge=1, le=365)
+    total_sessions: Optional[int] = Field(default=None, ge=1, le=MAX_PLAN_SESSIONS)
+    end_date: Optional[date] = None
+    start_date: date
+    session_time: str = Field(default="09:00", pattern=SESSION_TIME_PATTERN)
+
+    @field_validator("start_date")
+    @classmethod
+    def validate_start(cls, value: date) -> date:
+        return check_plan_start(value)
+
+    source_preference: SourcePreference = SourcePreference.EITHER
+    urgency: RequestUrgency = RequestUrgency.HIGH
+    radius_km: float = Field(default=10.0, gt=0.0, le=200.0, allow_inf_nan=False)
+    latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
+    contact_phone: Optional[str] = Field(default=None, max_length=30)
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_duration(self) -> "RecurringPlanCreate":
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Both latitude and longitude must be provided together, or both omitted.")
+        if self.total_sessions is None and self.end_date is None:
+            raise ValueError("Give either a number of sessions or an end date.")
+        if self.end_date is not None and self.end_date < self.start_date:
+            raise ValueError("End date cannot be before the start date.")
+        return self
+
+
+class RecurringPlanUpdate(BaseModel):
+    """Pause, resume or cancel a recurring plan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["active", "paused", "cancelled"]
+
+
+class ProofReviewRequest(BaseModel):
+    """Administrator decision on a hospital's proof of need."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["verify", "reject"]
+    note: Optional[str] = Field(default=None, max_length=300)
+
+    @model_validator(mode="after")
+    def reject_needs_reason(self) -> "ProofReviewRequest":
+        if self.decision == "reject" and not (self.note and self.note.strip()):
+            raise ValueError("Give a reason when rejecting proof of need.")
+        return self

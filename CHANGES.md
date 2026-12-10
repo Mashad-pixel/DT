@@ -1,5 +1,28 @@
 # Current revision
 
+## Bug fixes from review
+- A cancelled recurring plan can no longer be resumed. Create a new plan instead.
+- The stored end date of a recurring plan is now the date of its last session, so it always matches the number of sessions.
+- Needed-by times in the past are rejected, and so are times more than a year ahead. This applies to hospital requests and emergency requests.
+- A recurring plan's first session cannot be on a past date (India time).
+- Removed a leftover unused variable from the emergency handler and a hidden fallback rating (4.8) from the review form.
+- Moved time helpers to `app/timeutil.py` to avoid a circular import between schemas and services.
+
+## Vitalink: name, interface and safety update
+- **Name.** The product is now called Vitalink everywhere: interface, emails and WhatsApp messages, documentation and tests. Earlier files used two spellings (Redoin and Redobin). Check the name for trademark conflicts before launch.
+- **Patient details are never guessed.** Emergency requests require the patient's blood group, age and gender, entered on the form. The profile returns unknown details as empty, not as invented values. Donor registration requires a blood group and gender.
+- **Clearer interface.** A new design layer (`frontend/design.css`) improves colours, typography, buttons, forms, cards, dialogs, notifications and focus indicators, and supports dark mode and reduced motion. Confirm and reject-reason actions use on-page dialogs instead of browser pop-ups.
+- **Trust statements** on the entry screen are backed by the rules the code enforces.
+
+## Needed-by time, source preference, proof of need, recurring needs (2026-12-08)
+- **Needed-by time.** Emergency and hospital requests take a needed-by time (within 6 hours, tomorrow at 9 AM, or a chosen date and time). Donors are judged eligible on the day the blood is needed, not only today.
+- **Source preference.** Each request is "Blood bank or donors", "Blood bank only" or "Donors only". Blood bank only requests alert no donors and show "Routed to Blood Bank".
+- **Proof of need.** Requesters and hospitals can upload a PDF, JPG or PNG (up to 5 MB) such as a prescription, referral letter or bill. The file type and signature are checked, and the file is stored privately. Administrators verify or reject it. Rejecting closes the request and withdraws it from notified donors. Verified proof cannot be replaced by the uploader.
+- **Recurring need plans.** A hospital can plan units per session, a repeat interval in days, and a number of sessions or an end date. Sessions are created about 7 days before each date, and donors are alerted only then. Plans can be paused, resumed or cancelled. Cancelling closes the open sessions.
+- **Fixes.** Seeded demo requests now update database rows instead of schema objects. The demo request count in the hub test matches the seeded records (6 open, 2 historical fulfilled, 2 batch). Root-level duplicate files were moved to `legacy/` because the root `platform.py` shadowed Python's standard `platform` module and broke pytest. `pytest.ini` limits test discovery to `tests/`.
+- **Dependencies.** `python-multipart` is added for file uploads.
+- New endpoints are listed under `/api/needs` in the API reference. New settings: `PROOF_STORAGE_DIR` and `PROOF_MAX_BYTES`.
+
 ## Demo database
 - `data/blood_donor_match.db` is included with the demo dataset already loaded (6 hospitals, 36 donors, 6 requests, demo accounts). It was generated from this code and contains no real phone numbers or sessions. Git ignores `*.db` files by default, so use `git add -f data/blood_donor_match.db` if you commit it.
 

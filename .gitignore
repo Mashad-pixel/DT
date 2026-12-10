@@ -44,3 +44,7 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# Uploaded proof-of-need files contain health information. Never commit them.
+data/proofs/
+data/.jwt_secret

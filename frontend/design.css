@@ -1,0 +1,471 @@
+/* ==========================================================================
+   Vitalink design layer
+   Loads after styles.css. It refines the colour system, type scale and
+   components so screens look consistent and are easy to read and trust.
+   Accessibility: visible focus rings, AA contrast for text, reduced motion.
+   ========================================================================== */
+
+/* ---------- 1. Tokens: light -------------------------------------------- */
+:root,
+html[data-theme="light"] {
+  --primary: #C62828;
+  --primary-hover: #A81E1E;
+  --primary-deep: #8C1515;
+  --primary-soft: #FDECEC;
+  --secondary: #FFFFFF;
+  --bg: #F6F3F3;
+  --bg-pink-tint: #F6F3F3;
+  --surface: #FFFFFF;
+  --surface-2: #FBF6F6;
+  --surface-3: #F3ECEC;
+  --accent: #FDECEC;
+  --accent-border: #F1C9C9;
+  --text: #1B1315;
+  --on-bg-text: #1B1315;
+  --text-muted: #5C4A4D;
+  --on-bg-sub: #5C4A4D;
+  --text-soft: #7A6366;
+  --border: #E8DCDD;
+  --border-strong: #D6C3C6;
+  --focus: #1F6FEB;
+  --success: #1B7A3E;
+  --success-hover: #156432;
+  --success-soft: #E9F6EE;
+  --success-border: #A9DDBB;
+  --amber: #9A5B00;
+  --amber-soft: #FFF6E3;
+  --danger: #B3261E;
+  --shadow-xs: 0 1px 2px rgba(27, 19, 21, 0.06);
+  --shadow-sm: 0 2px 8px rgba(27, 19, 21, 0.07);
+  --shadow-md: 0 8px 24px rgba(27, 19, 21, 0.09);
+  --shadow-lg: 0 18px 44px rgba(27, 19, 21, 0.16);
+  --radius-xl: 18px;
+  --radius-lg: 14px;
+  --radius-md: 10px;
+  --radius-sm: 8px;
+  color-scheme: light;
+}
+
+/* ---------- 2. Tokens: dark -------------------------------------------- */
+html[data-theme="dark"] {
+  --primary: #EF5350;
+  --primary-hover: #F26B68;
+  --primary-deep: #C62828;
+  --primary-soft: rgba(239, 83, 80, 0.14);
+  --secondary: #1E1517;
+  --bg: #120C0D;
+  --bg-pink-tint: #120C0D;
+  --surface: #1E1517;
+  --surface-2: #261A1C;
+  --surface-3: #2E2124;
+  --accent: rgba(239, 83, 80, 0.14);
+  --accent-border: rgba(239, 83, 80, 0.32);
+  --text: #F7EFF0;
+  --on-bg-text: #F7EFF0;
+  --text-muted: #D5BFC2;
+  --on-bg-sub: #D5BFC2;
+  --text-soft: #B89EA2;
+  --border: #3A2A2D;
+  --border-strong: #53393D;
+  --focus: #7CB3FF;
+  --success: #6FD08C;
+  --success-hover: #86DBA0;
+  --success-soft: rgba(111, 208, 140, 0.12);
+  --success-border: rgba(111, 208, 140, 0.35);
+  --amber: #F2B45C;
+  --amber-soft: rgba(242, 180, 92, 0.12);
+  --danger: #FF8A80;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
+
+/* ---------- 3. Base ----------------------------------------------------- */
+html { -webkit-text-size-adjust: 100%; }
+body {
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: var(--text);
+  background:
+    radial-gradient(1200px 500px at 10% -10%, var(--primary-soft), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+  text-rendering: optimizeLegibility;
+}
+h1, h2, h3, h4, .brand-name {
+  font-family: "Poppins", "Inter", system-ui, sans-serif;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  color: var(--text);
+}
+h1 { font-size: clamp(1.8rem, 3.2vw, 2.5rem); font-weight: 700; }
+h2 { font-size: clamp(1.4rem, 2.4vw, 1.75rem); font-weight: 700; }
+h3 { font-size: 1.12rem; font-weight: 600; }
+p { color: var(--text-muted); }
+a { color: var(--primary); text-underline-offset: 3px; }
+a:hover { color: var(--primary-hover); }
+::selection { background: var(--primary-soft); color: var(--text); }
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ---------- 4. Navigation ------------------------------------------------ */
+.navbar {
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: saturate(1.4) blur(12px);
+  -webkit-backdrop-filter: saturate(1.4) blur(12px);
+  border-bottom: 1px solid var(--border);
+  box-shadow: none;
+}
+.navbar-inner { min-height: 64px; gap: 0.5rem; }
+.brand-name { font-size: 1.12rem; font-weight: 700; }
+.brand-logo { box-shadow: 0 2px 8px rgba(198, 40, 40, 0.25); }
+.nav-link {
+  position: relative;
+  border-radius: 8px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 0.55rem 0.8rem;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.nav-link:hover { color: var(--text); background: var(--surface-3); }
+.nav-link.active { color: var(--primary); background: transparent; }
+.nav-link.active::after {
+  content: "";
+  position: absolute;
+  left: 0.8rem;
+  right: 0.8rem;
+  bottom: -0.45rem;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+.drawer-item { border-radius: 10px; font-weight: 600; }
+.drawer-item.active { background: var(--primary-soft); color: var(--primary); }
+
+/* ---------- 5. Buttons -------------------------------------------------- */
+.btn {
+  min-height: 44px;
+  padding: 0.6rem 1.15rem;
+  border-radius: var(--radius-md);
+  font-family: "Inter", system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  line-height: 1.2;
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-xs);
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease, box-shadow 0.15s ease;
+}
+.btn:hover { box-shadow: var(--shadow-sm); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
+.btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+.btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: #fff; }
+.btn-accent { background: var(--primary-soft); color: var(--primary); border-color: var(--accent-border); }
+.btn-accent:hover { background: var(--accent); }
+.btn-outline { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+.btn-outline:hover { background: var(--surface-2); border-color: var(--primary); color: var(--primary); }
+.btn-success { background: var(--success); color: #fff; border-color: var(--success); }
+.btn-success:hover { background: var(--success-hover); border-color: var(--success-hover); color: #fff; }
+.btn-danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+.btn-danger:hover { filter: brightness(0.92); color: #fff; }
+.btn-whatsapp { background: #128C4A; color: #fff; border-color: #128C4A; }
+.btn-whatsapp:hover { background: #0E7340; border-color: #0E7340; color: #fff; }
+.btn-sm { min-height: 36px; padding: 0.4rem 0.8rem; font-size: 14px; }
+.btn-block { width: 100%; }
+
+/* ---------- 6. Cards and surfaces --------------------------------------- */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sm);
+  padding: 1.4rem 1.5rem;
+}
+.card:hover { box-shadow: var(--shadow-md); }
+.section-header { gap: 1rem; margin-bottom: 1rem; }
+.section-sub { color: var(--text-muted); font-size: 14.5px; line-height: 1.55; }
+.stat-card {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  padding: 1.1rem 1.2rem;
+}
+.stat-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.stat-number { font-family: "Poppins", sans-serif; font-weight: 700; font-size: 1.9rem; color: var(--text); }
+.action-hero-card,
+.action-card-emergency,
+.action-card-donate {
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+.action-card-emergency { background: linear-gradient(160deg, #C62828 0%, #8C1515 100%); border-color: transparent; }
+.action-card-donate { background: linear-gradient(160deg, var(--surface) 0%, var(--success-soft) 100%); }
+
+/* Trust strip: short, honest statements shown on the entry screens */
+.trust-strip {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.6rem;
+  margin: 1.1rem 0 0;
+}
+.trust-item {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.trust-item strong { display: block; color: var(--text); font-size: 13.5px; margin-bottom: 0.1rem; }
+.trust-dot {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--success-soft);
+  color: var(--success);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  margin-top: 1px;
+}
+
+/* ---------- 7. Alerts and warnings -------------------------------------- */
+.emergency-warning-banner,
+.alert-warning {
+  border-radius: var(--radius-md);
+  border: 1px solid #F0D28F;
+  background: var(--amber-soft);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.alert-warning strong, .emergency-warning-banner strong { color: var(--text); }
+
+/* ---------- 8. Pills and badges ----------------------------------------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+.pill-verified, .pill-available { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
+.pill-unavailable { background: var(--surface-3); color: var(--text-soft); }
+.pill-stage { background: var(--primary-soft); color: var(--primary); border-color: var(--accent-border); }
+.blood-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.4rem;
+  height: 2.4rem;
+  padding: 0 0.5rem;
+  border-radius: 10px;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+/* ---------- 9. Forms ----------------------------------------------------- */
+label, .field-label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 0.35rem;
+}
+.optional { font-weight: 500; color: var(--text-soft); }
+.field-hint { font-size: 13px; color: var(--text-soft); margin: 0.35rem 0 0; line-height: 1.45; }
+.field-error { font-size: 13.5px; color: var(--danger); margin: 0.35rem 0 0; font-weight: 600; }
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+textarea { min-height: 96px; resize: vertical; }
+input::placeholder, textarea::placeholder { color: var(--text-soft); opacity: 0.8; }
+input:hover, select:hover, textarea:hover { border-color: var(--primary); }
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent);
+}
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--danger); }
+.form-group { margin-bottom: 1rem; }
+.form-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.85rem; }
+.choice-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0.45rem 0.95rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  font-weight: 600;
+  font-size: 14.5px;
+  color: var(--text);
+  margin: 0;
+  cursor: pointer;
+}
+.choice:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.choice input { width: 1.05rem; height: 1.05rem; accent-color: var(--primary); }
+.patient-fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1rem 1.1rem 0.4rem;
+  margin: 0 0 1.25rem;
+  background: var(--surface-2);
+}
+.patient-fieldset legend {
+  font-family: "Poppins", sans-serif;
+  font-weight: 700;
+  font-size: 1.02rem;
+  color: var(--text);
+  padding: 0 0.4rem;
+}
+
+/* ---------- 10. Modal and toasts ---------------------------------------- */
+.modal-overlay {
+  background: rgba(20, 12, 13, 0.52);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.modal-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  max-width: 480px;
+  width: calc(100% - 2rem);
+  padding: 1.4rem 1.5rem;
+  animation: modal-in 0.18s ease-out;
+}
+.modal-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1rem; flex-wrap: wrap; }
+.modal-card textarea { margin-top: 0.4rem; }
+@keyframes modal-in { from { opacity: 0; transform: translateY(8px) scale(0.99); } to { opacity: 1; transform: none; } }
+
+.toast-stack { gap: 0.6rem; }
+.toast {
+  background: #1B1315;
+  color: #FFFFFF;
+  border-radius: 12px;
+  padding: 0.8rem 1rem;
+  font-size: 14.5px;
+  font-weight: 500;
+  box-shadow: var(--shadow-lg);
+  border-left: 4px solid #8FA3FF;
+  max-width: 380px;
+  animation: toast-in 0.2s ease-out;
+}
+.toast.success { border-left-color: #6FD08C; }
+.toast.error { border-left-color: #FF8A80; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* ---------- 11. Lists, tables and empty states -------------------------- */
+.compat-table th, .compat-table td { padding: 0.7rem 0.8rem; font-size: 14px; }
+.compat-table th { color: var(--text-muted); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; }
+.faq-item { border-radius: var(--radius-md); }
+.donor-card { border-radius: var(--radius-lg); border: 1px solid var(--border); box-shadow: var(--shadow-xs); }
+.donor-card:hover { box-shadow: var(--shadow-sm); }
+.tracker-dot { box-shadow: 0 0 0 4px var(--surface); }
+.footer-disclaimer { color: var(--text-muted); font-size: 13.5px; }
+
+/* Map container: always visible while tiles load */
+#find-donors-map, .leaflet-container, [id$="map"] {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  min-height: 380px;
+  background: var(--surface-3);
+}
+
+/* ---------- 12. Responsive --------------------------------------------- */
+@media (max-width: 860px) {
+  body { font-size: 15px; }
+  .trust-strip { grid-template-columns: 1fr; }
+  .form-grid-3 { grid-template-columns: 1fr; }
+  .card { padding: 1.15rem 1.1rem; border-radius: var(--radius-lg); }
+  .modal-card { padding: 1.2rem; }
+}
+
+/* ---------- 13. Motion preferences -------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- 14. Dashboard welcome banner: keep the decoration out of the text */
+.welcome-banner { position: relative; overflow: hidden; }
+.welcome-banner > *:not(.heartbeat-line) { position: relative; z-index: 1; }
+.welcome-banner .heartbeat-line {
+  position: absolute;
+  right: 0;
+  bottom: 0.4rem;
+  width: 42%;
+  height: 70%;
+  opacity: 0.35;
+  pointer-events: none;
+  z-index: 0;
+}
+@media (max-width: 760px) {
+  .welcome-banner .heartbeat-line { display: none; }
+}
+
+/* ---------- 15. Fixes from review ----------------------------------------- */
+/* Navigation labels stay on one line; the drawer takes over on narrow screens. */
+.nav-link, .navbar .btn { white-space: nowrap; }
+.navbar-inner .nav-link { padding: 0.5rem 0.62rem; font-size: 14px; }
+@media (max-width: 1340px) {
+  .navbar-inner .nav-link { padding: 0.5rem 0.45rem; font-size: 13.5px; }
+}
+/* Emergency card: text stays white on the red background. */
+.action-card-emergency,
+.action-card-emergency h2,
+.action-card-emergency h3,
+.action-card-emergency p,
+.action-card-emergency span { color: #FFFFFF; }
+.action-card-emergency p { color: rgba(255, 255, 255, 0.92); }
+.action-card-emergency .btn-primary,
+.action-card-emergency .btn-outline { color: var(--primary); }
+/* Decorative heartbeat stays subtle and behind the buttons. */
+.welcome-banner .heartbeat-line { width: 34%; opacity: 0.2; bottom: 0; }

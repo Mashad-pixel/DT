@@ -258,7 +258,7 @@ class DemoGeneratePayload(BaseModel):
 
 
 class EmergencyContactDonorPayload(BaseModel):
-    """Create a tracked Redobin emergency request for a specific 5km donor and build WhatsApp message."""
+    """Create a tracked Vitalink emergency request for a specific 5km donor and build WhatsApp message."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -285,7 +285,7 @@ class EmergencyContactDonorPayload(BaseModel):
 
 
 class DonorDecisionPayload(BaseModel):
-    """Donor accepts or declines an emergency Redobin blood request."""
+    """Donor accepts or declines an emergency Vitalink blood request."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -303,7 +303,7 @@ class BloodAcceptedCompletePayload(BaseModel):
 
 
 class IssueReportCreatePayload(BaseModel):
-    """Payload for reporting an issue from the Redobin settings slide-out drawer."""
+    """Payload for reporting an issue from the Vitalink settings slide-out drawer."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1047,7 +1047,7 @@ def emergency_contact_donor(
         payload.custom_message.strip()
         if payload.custom_message and payload.custom_message.strip()
         else (
-            f"URGENT BLOOD NEED (Redobin): {payload.blood_group.value} blood, "
+            f"URGENT BLOOD NEED (Vitalink): {payload.blood_group.value} blood, "
             f"{payload.units_needed} {pack_word}, {payload.patient_sex.value} and "
             f"{payload.patient_age}yrs old. Requested by {payload.requester_name} "
             f"({payload.contact_phone})."
@@ -1296,7 +1296,7 @@ def complete_blood_accepted(
 @router.post(
     "/issues",
     status_code=status.HTTP_201_CREATED,
-    summary="Save an issue report submitted from the Redobin settings drawer",
+    summary="Save an issue report submitted from the Vitalink settings drawer",
 )
 def submit_issue_report(
     payload: IssueReportCreatePayload,

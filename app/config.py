@@ -60,6 +60,11 @@ class Settings(BaseSettings):
 
     database_path: Path = PROJECT_ROOT / DEFAULT_DB_RELATIVE_PATH
 
+    # Hospital proof-of-need uploads (prescriptions, referral letters, bills). Stored privately,
+    # never served from the public website. Tests point this at a temporary folder.
+    proof_storage_dir: Path = PROJECT_ROOT / "data" / "proofs"
+    proof_max_bytes: int = Field(default=5 * 1024 * 1024, ge=64 * 1024, le=20 * 1024 * 1024)
+
     # JWT & authentication configuration (persisted locally in data/.jwt_secret when unset in .env
     # so 24h+ browser sessions stay valid across laptop/server restarts).
     secret_key: str = Field(default_factory=_load_or_create_local_secret_key)

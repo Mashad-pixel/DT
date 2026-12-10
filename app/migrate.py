@@ -54,6 +54,16 @@ _TABLE_ADDITIVE_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
         ("emergency_description", "VARCHAR(1000)"),
         ("required_at", "DATETIME"),
         ("tracking_stage", "VARCHAR(40) NOT NULL DEFAULT 'Request Submitted'"),
+        ("source_preference", "VARCHAR(10) NOT NULL DEFAULT 'either'"),
+        ("proof_status", "VARCHAR(20) NOT NULL DEFAULT 'none'"),
+        ("proof_file_name", "VARCHAR(255)"),
+        ("proof_stored_name", "VARCHAR(120)"),
+        ("proof_content_type", "VARCHAR(100)"),
+        ("proof_uploaded_at", "DATETIME"),
+        ("proof_reviewed_at", "DATETIME"),
+        ("proof_review_note", "VARCHAR(300)"),
+        ("plan_id", "INTEGER"),
+        ("plan_session_number", "INTEGER"),
     ),
 }
 

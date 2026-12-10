@@ -1,4 +1,4 @@
-# Blood Donor Match (Redobin)
+# Blood Donor Match (Vitalink)
 
 A local-first web platform that helps hospitals find blood donors quickly during urgent shortages. A hospital posts an urgent request, and the system returns donors who are **blood-group compatible**, **eligible to donate today**, and **within the search radius**, ranked by distance. Donors can accept or decline requests, and the public website supports emergency requests without an account.
 
@@ -21,6 +21,15 @@ Built with FastAPI, SQLAlchemy 2.x, and SQLite. The frontend is plain HTML, CSS,
 - **Issue reports:** a feedback form that stores user-reported problems.
 
 ---
+
+## Needed-by Time, Source, Proof of Need and Recurring Needs
+
+- **When is it needed?** Requests can be needed within 6 hours, tomorrow at 9 AM, or at a chosen date and time. Donors are checked for eligibility on the day the blood is needed.
+- **Where should it come from?** Blood bank or donors (default), blood bank only (no donor alerts), or donors only.
+- **Proof of need.** Upload a prescription, referral letter or bill (PDF, JPG or PNG, up to 5 MB). Files are checked by type and signature and stored in `data/proofs/` (or `PROOF_STORAGE_DIR`), never on the public website. Administrators verify or reject them. Rejecting closes the request and withdraws it from donors who were alerted.
+- **Recurring plans.** A hospital can plan a standing need, such as regular transfusions: units per session, a repeat interval in days, and a number of sessions or an end date. Sessions are created about 7 days before each date. Each session checks donor eligibility on its own date, so the same donor is not asked again too soon. Plan times are India Standard Time.
+
+Before production, decide where proof files are kept. On Render's free plan the disk is temporary and files are lost on restart. Use a persistent disk or external private storage.
 
 ## Technology Stack
 
@@ -151,6 +160,8 @@ Copy `.env.example` to `.env` and adjust as needed. `.env` is git-ignored and mu
 | `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window length |
 
 ---
+
+Settings for proof of need: `PROOF_STORAGE_DIR` (default `data/proofs`) and `PROOF_MAX_BYTES` (default 5 MB, between 64 KB and 20 MB).
 
 ## Database
 
@@ -314,6 +325,22 @@ These endpoints support the website without an account. **See the security notes
 Interactive documentation for every endpoint is at `/docs`.
 
 ---
+
+### Needed-by, proof of need and recurring plans
+
+| Method | Path | Who | Purpose |
+|--------|------|-----|---------|
+| `POST` | `/api/needs/requests/{id}/proof` | Request owner or admin | Upload a PDF, JPG or PNG proof of need (max `PROOF_MAX_BYTES`) |
+| `GET` | `/api/needs/requests/{id}/proof` | Request owner or admin | Download the uploaded proof |
+| `GET` | `/api/needs/admin/proofs?proof_status=submitted` | Admin | List proofs by status |
+| `POST` | `/api/needs/admin/requests/{id}/proof-review` | Admin | `{"decision": "verify"}` or `{"decision": "reject", "note": "..."}` |
+| `POST` | `/api/needs/plans` | Hospital | Create a recurring need plan |
+| `GET` | `/api/needs/plans` | Hospital | List the hospital's plans (creates sessions that are due) |
+| `PATCH` | `/api/needs/plans/{id}` | Hospital | `{"status": "paused" \| "active" \| "cancelled"}` |
+| `POST` | `/api/needs/plans/{id}/materialize` | Hospital | Create sessions that are due now |
+| `POST` | `/api/needs/admin/materialize-all` | Admin | For a scheduler: create due sessions for every active plan |
+
+Request creation (`POST /requests` and `POST /api/platform/emergency-requests`) accepts `source_preference` (`bank`, `donor` or `either`) and a needed-by time (`required_at`).
 
 ## Security
 

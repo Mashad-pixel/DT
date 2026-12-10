@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Redoin connects hospitals and urgent patients with nearby, compatible, eligible blood donors." />
+  <meta name="description" content="Vitalink connects hospitals and urgent patients with nearby, compatible, eligible blood donors." />
   <meta name="theme-color" content="#C62828" />
-  <title>Redoin — Emergency Blood Donor Finder &amp; Voluntary Donation Platform</title>
+  <title>Vitalink — Emergency Blood Donor Finder &amp; Voluntary Donation Platform</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -19,6 +19,7 @@
     crossorigin=""
   />
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/design.css" />
 </head>
 <body>
   <!-- Full-Viewport Liquid Blood-Wave Theme Sweep Overlay -->
@@ -44,7 +45,7 @@
             <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
           </svg>
         </span>
-        <span class="brand-name">Redoin</span>
+        <span class="brand-name">Vitalink</span>
       </div>
       <button id="btn-close-drawer" type="button" class="icon-btn" aria-label="Close Menu">
         <svg class="svg-icon" viewBox="0 0 24 24">
@@ -94,6 +95,8 @@
           <span>Donate Blood &amp; Donor Hub</span>
         </span>
       </button>
+      <button type="button" class="drawer-item hospital-only hidden" data-nav="recurring">Recurring Needs</button>
+      <button type="button" class="drawer-item admin-only hidden" data-nav="proof-review">Proof Review</button>
       <button type="button" class="drawer-item" data-nav="about">
         <span class="drawer-item-left">
           <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
@@ -161,7 +164,7 @@
               <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
             </svg>
           </span>
-          <span class="brand-name">Redoin</span>
+          <span class="brand-name">Vitalink</span>
         </a>
       </div>
 
@@ -170,6 +173,8 @@
         <button type="button" class="nav-link" data-nav="request-blood">Request Blood</button>
         <button type="button" class="nav-link" data-nav="donate-blood">Donate Blood</button>
         <button type="button" class="nav-link" data-nav="find-donors">Find Donors</button>
+        <button type="button" class="nav-link hospital-only hidden" data-nav="recurring">Recurring Needs</button>
+        <button type="button" class="nav-link admin-only hidden" data-nav="proof-review">Proof Review</button>
         <button type="button" class="nav-link" data-nav="about">About Us</button>
         <button type="button" class="nav-link auth-only hidden" data-nav="profile">Profile</button>
       </nav>
@@ -214,7 +219,7 @@
         </div>
         <h2>Location Permission Required</h2>
         <p class="section-sub" style="margin:0.55rem 0 1.25rem;">
-          Location access was declined. Redoin requires location consent to identify compatible donors within a 5 km emergency radius safely.
+          Location access was declined. Vitalink requires location consent to identify compatible donors within a 5 km emergency radius safely.
         </p>
         <button id="btn-retry-location" type="button" class="btn btn-primary btn-block">
           Grant Location Permission &amp; Continue
@@ -241,16 +246,12 @@
             <path d="M272 67 L296 67 M284 55 L284 79" stroke="#2E7D32" stroke-width="4" stroke-linecap="round"></path>
           </svg>
 
-          <div class="grid-2" style="gap:0.75rem;">
-            <div style="background:var(--surface);padding:0.85rem;border-radius:var(--radius-md);border:1px solid var(--border);">
-              <strong style="display:block;font-size:0.86rem;">5 km Fast Matching</strong>
-              <span style="font-size:0.78rem;color:var(--text-muted);">Expandable to 10 km &amp; 20 km with approximate distance.</span>
-            </div>
-            <div style="background:var(--surface);padding:0.85rem;border-radius:var(--radius-md);border:1px solid var(--border);">
-              <strong style="display:block;font-size:0.86rem;">Consent &amp; Privacy</strong>
-              <span style="font-size:0.78rem;color:var(--text-muted);">Argon2id security; private home addresses are never exposed.</span>
-            </div>
+          <div class="trust-strip" aria-label="What you can rely on">
+            <div class="trust-item"><span class="trust-dot" aria-hidden="true">&#10003;</span><div><strong>Strict eligibility checks</strong>Age 18 to 65, at least 50 kg, and a 90-day (men) or 120-day (women) wait between donations.</div></div>
+            <div class="trust-item"><span class="trust-dot" aria-hidden="true">&#10003;</span><div><strong>Private locations</strong>Donor pins are offset by about 350 to 480 m, so no one's exact home is shown.</div></div>
+            <div class="trust-item"><span class="trust-dot" aria-hidden="true">&#10003;</span><div><strong>Medical screening stays with clinics</strong>Final checks happen only at a licensed blood centre or hospital.</div></div>
           </div>
+
         </div>
 
         <div class="card">
@@ -281,7 +282,7 @@
               <input id="login-remember" type="checkbox" checked />
               <span>Keep my session &amp; local cache saved on this laptop (24+ hours after closing) and allow 5 km matching.</span>
             </label>
-            <button id="btn-login-submit" type="submit" class="btn btn-primary btn-block">Sign In to Redoin</button>
+            <button id="btn-login-submit" type="submit" class="btn btn-primary btn-block">Sign In to Vitalink</button>
           </form>
 
           <!-- Sign-Up Form (Saved once at registration: Name, +91 Mobile, Age, Male/Female Gender, Blood Group, City) -->
@@ -461,7 +462,7 @@
           </div>
         </div>
 
-        <!-- Active Live Location Session Banner (Redoin Coordination) -->
+        <!-- Active Live Location Session Banner (Vitalink Coordination) -->
         <div id="home-live-sharing-banner" class="card hidden" style="margin-bottom:1.35rem;border-color:var(--success-border);background:var(--success-soft);"></div>
 
         <!-- TWO PROMINENT MAIN CARDS (SECTION 4) -->
@@ -536,7 +537,7 @@
             <div>
               <h3 style="margin:0 0 0.25rem;color:var(--primary);">EMERGENCY USE ONLY — MANDATORY DOCTOR VISIT AFTER BLOOD TRANSFER</h3>
               <p style="margin:0;font-size:0.88rem;line-height:1.5;">
-                <strong>Strict Warning:</strong> Redoin must be used <strong>strictly for genuine medical emergencies</strong>. Immediately after blood is transferred or transfused, the recipient (and the donor if feeling lightheaded) <strong>must visit and be examined by a qualified doctor</strong> to verify post-transfusion vitals, crossmatch recovery, and clinical safety.
+                <strong>Strict Warning:</strong> Vitalink must be used <strong>strictly for genuine medical emergencies</strong>. Immediately after blood is transferred or transfused, the recipient (and the donor if feeling lightheaded) <strong>must visit and be examined by a qualified doctor</strong> to verify post-transfusion vitals, crossmatch recovery, and clinical safety.
               </p>
             </div>
           </div>
@@ -557,7 +558,7 @@
           <div class="section-header on-bg-heading">
             <div>
               <h2>Active Emergency Requests</h2>
-              <p class="section-sub">Live transfusion requests submitted on Redoin.</p>
+              <p class="section-sub">Live transfusion requests submitted on Vitalink.</p>
             </div>
             <button type="button" class="btn btn-outline btn-sm" data-nav="request-blood">New Request</button>
           </div>
@@ -640,11 +641,11 @@
             <h2 class="on-bg-heading" style="margin-bottom:0.8rem;">Frequently Asked Questions</h2>
             <details class="faq-item">
               <summary><span>How does the platform work?</span><span>+</span></summary>
-              <div class="faq-body">Requesters post verified hospital blood needs, and Redoin matches consenting, compatible donors within a 5–20 km radius for direct coordination.</div>
+              <div class="faq-body">Requesters post verified hospital blood needs, and Vitalink matches consenting, compatible donors within a 5–20 km radius for direct coordination.</div>
             </details>
             <details class="faq-item">
               <summary><span>Is registration free?</span><span>+</span></summary>
-              <div class="faq-body">Yes. Registration and donor connection on Redoin are 100% free. Blood donation is strictly voluntary and unpaid.</div>
+              <div class="faq-body">Yes. Registration and donor connection on Vitalink are 100% free. Blood donation is strictly voluntary and unpaid.</div>
             </details>
             <details class="faq-item">
               <summary><span>How can I request blood?</span><span>+</span></summary>
@@ -680,7 +681,7 @@
           <div class="card">
             <h2>Instant Emergency Blood Request</h2>
             <p class="section-sub" style="margin-bottom:0.75rem;">
-              Your profile details from login are already saved. Choose how many packs you need—Redoin suggests the nearest facility and builds your summary automatically.
+              Your profile details from login are already saved. Choose how many packs you need—Vitalink suggests the nearest facility and builds your summary automatically.
             </p>
             <div class="medical-notice" style="margin-top:0;">
               <strong>Emergency Use Only:</strong> Use strictly for urgent medical emergencies. After blood is transferred, the patient must visit a doctor immediately for post-transfusion monitoring.
@@ -702,7 +703,60 @@
               </div>
             </div>
 
-            <form id="form-emergency-detailed">
+            <form id="form-emergency-detailed" novalidate>
+              <fieldset class="patient-fieldset">
+                <legend>Patient details</legend>
+                <p class="field-hint">Enter the patient's details. They are never copied from your account, so please check them.</p>
+                <div class="form-grid-3">
+                  <div class="form-group">
+                    <label for="er-patient-name">Patient name <span class="optional">(optional)</span></label>
+                    <input id="er-patient-name" type="text" maxlength="150" autocomplete="off" placeholder="Full name" />
+                  </div>
+                  <div class="form-group">
+                    <label for="er-blood-group">Blood group *</label>
+                    <select id="er-blood-group" required aria-describedby="er-blood-group-hint">
+                      <option value="">Select blood group</option>
+                      <option value="O-">O-</option><option value="O+">O+</option>
+                      <option value="A-">A-</option><option value="A+">A+</option>
+                      <option value="B-">B-</option><option value="B+">B+</option>
+                      <option value="AB-">AB-</option><option value="AB+">AB+</option>
+                    </select>
+                    <p id="er-blood-group-hint" class="field-hint">Check the patient's report. Do not guess.</p>
+                  </div>
+                  <div class="form-group">
+                    <label for="er-patient-age">Age *</label>
+                    <input id="er-patient-age" type="number" min="0" max="120" inputmode="numeric" required placeholder="Years" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <span class="field-label" id="er-gender-label">Gender *</span>
+                  <div class="choice-row" role="radiogroup" aria-labelledby="er-gender-label">
+                    <label class="choice"><input type="radio" name="er-gender" value="female" /> Female</label>
+                    <label class="choice"><input type="radio" name="er-gender" value="male" /> Male</label>
+                  </div>
+                </div>
+              </fieldset>
+
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.8rem;">
+                <div class="form-group">
+                  <label for="er-needed-by">When is the blood needed?</label>
+                  <select id="er-needed-by">
+                    <option value="within-6h" selected>Within 6 hours</option>
+                    <option value="tomorrow">Tomorrow, 9:00 AM</option>
+                    <option value="later">Choose a date and time</option>
+                  </select>
+                  <input id="er-needed-at" type="datetime-local" class="hidden" style="margin-top:0.4rem;" />
+                </div>
+                <div class="form-group">
+                  <label for="er-source">Where should the blood come from?</label>
+                  <select id="er-source">
+                    <option value="either" selected>Blood bank or donors</option>
+                    <option value="bank">Blood bank only (no donor alerts)</option>
+                    <option value="donor">Donors only</option>
+                  </select>
+                </div>
+              </div>
+
               <div class="form-group">
                 <label for="er-description">Why do you need blood, and how did it happen? *</label>
                 <textarea id="er-description" rows="3" maxlength="300" required placeholder="e.g. Road accident near MG Road, broken leg with heavy bleeding. Surgery needed today."></textarea>
@@ -756,6 +810,13 @@
               <h3 style="margin-top:0.45rem;">Emergency Request Submitted</h3>
               <p id="er-confirmation-msg" class="section-sub"></p>
               <pre id="er-summary-preview" class="summary-pre"></pre>
+              <div id="er-proof-box" style="margin:0.8rem 0;padding:0.8rem;border:1px dashed var(--accent-border);border-radius:var(--radius-md);">
+                <label for="er-proof-file" style="font-weight:700;">Proof of need (recommended)</label>
+                <p class="section-sub" style="font-size:0.8rem;margin:0.3rem 0 0.5rem;">A prescription, referral letter or bill (PDF, JPG or PNG, up to 5 MB). Only you and the administrators can view it.</p>
+                <input id="er-proof-file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
+                <button id="btn-er-proof-upload" type="button" class="btn btn-outline btn-sm" style="margin-top:0.5rem;">Upload proof</button>
+                <p id="er-proof-status" class="section-sub" style="font-size:0.8rem;margin:0.4rem 0 0;"></p>
+              </div>
               <button id="btn-after-submit-search-donors" type="button" class="btn btn-primary btn-block">
                 SEARCH BLOOD DONORS
               </button>
@@ -1005,9 +1066,117 @@
       </section>
 
       <!-- ==================== VIEW 6: ABOUT US & DESIGN THINKING (SECTIONS 16 & 21) ==================== -->
+      <section id="view-recurring" class="hidden" style="max-width:860px;margin:0 auto;">
+        <div class="card">
+          <div class="section-header">
+            <div>
+              <h2>Recurring blood needs</h2>
+              <p class="section-sub">For patients who need blood on a schedule, such as regular transfusions. Each session is posted about a week before it is needed, so donors are only asked when it is close.</p>
+            </div>
+          </div>
+          <form id="form-recurring-plan">
+            <div class="form-group">
+              <label for="rp-patient">Patient name</label>
+              <input id="rp-patient" type="text" maxlength="150" placeholder="Patient name" />
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.8rem;">
+              <div class="form-group">
+                <label for="rp-blood">Blood group *</label>
+                <select id="rp-blood" required>
+                  <option value="O-">O-</option><option value="O+">O+</option>
+                  <option value="A-">A-</option><option value="A+">A+</option>
+                  <option value="B-">B-</option><option value="B+">B+</option>
+                  <option value="AB-">AB-</option><option value="AB+">AB+</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="rp-units">Units per session *</label>
+                <input id="rp-units" type="number" min="1" max="50" value="2" required />
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.8rem;">
+              <div class="form-group">
+                <label for="rp-frequency">Repeat every (days) *</label>
+                <input id="rp-frequency" type="number" min="1" max="365" value="14" required />
+              </div>
+              <div class="form-group">
+                <label for="rp-start">First session date *</label>
+                <input id="rp-start" type="date" required />
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.8rem;">
+              <div class="form-group">
+                <label for="rp-duration">How long does it run?</label>
+                <select id="rp-duration">
+                  <option value="sessions" selected>A number of sessions</option>
+                  <option value="end">Until an end date</option>
+                </select>
+                <input id="rp-sessions" type="number" min="1" max="104" value="4" style="margin-top:0.4rem;" />
+                <input id="rp-end" type="date" class="hidden" style="margin-top:0.4rem;" />
+              </div>
+              <div class="form-group">
+                <label for="rp-time">Time of each session (India time)</label>
+                <input id="rp-time" type="time" value="09:00" />
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.8rem;">
+              <div class="form-group">
+                <label for="rp-urgency">Urgency</label>
+                <select id="rp-urgency">
+                  <option value="critical">Critical</option>
+                  <option value="high" selected>High</option>
+                  <option value="normal">Normal</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="rp-source">Source</label>
+                <select id="rp-source">
+                  <option value="either" selected>Blood bank or donors</option>
+                  <option value="bank">Blood bank only</option>
+                  <option value="donor">Donors only</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="rp-radius">Search radius (km)</label>
+                <input id="rp-radius" type="number" min="1" max="200" value="10" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="rp-notes">Notes for donors and administrators</label>
+              <textarea id="rp-notes" rows="2" maxlength="500" placeholder="e.g. Dialysis patient, needs fresh units, ward 3"></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Save recurring need</button>
+          </form>
+        </div>
+
+        <div class="card" style="margin-top:1rem;">
+          <div class="section-header">
+            <div><h3>Your plans</h3></div>
+          </div>
+          <div id="recurring-plan-list"></div>
+        </div>
+      </section>
+
+      <section id="view-proof-review" class="hidden" style="max-width:900px;margin:0 auto;">
+        <div class="card">
+          <div class="section-header">
+            <div>
+              <h2>Proof of need review</h2>
+              <p class="section-sub">Check each document before acting on a request. Rejecting a request closes it and withdraws it from the donors who were alerted.</p>
+            </div>
+            <select id="pr-filter" style="max-width:220px;">
+              <option value="submitted" selected>Awaiting review</option>
+              <option value="verified">Verified</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
+          <div id="proof-review-list"></div>
+        </div>
+      </section>
+
       <section id="view-about" class="hidden">
         <div class="card" style="margin-bottom:1.5rem;background:linear-gradient(135deg, var(--surface) 0%, var(--accent) 100%);border-color:var(--accent-border);">
-          <span class="tagline-pill">About Redoin</span>
+          <span class="tagline-pill">About Vitalink</span>
           <h1>Connecting Communities When Every Minute Matters</h1>
           <p style="font-size:1rem;color:var(--text-muted);max-width:780px;">
             “Our mission is to create a connected community where finding a potential blood donor becomes faster, simpler, and more accessible. We believe that technology can help bring people together when every minute matters.”
@@ -1025,7 +1194,7 @@
         <!-- DESIGN THINKING 5-STAGE SHOWCASE (SECTION 21) -->
         <div class="card">
           <h2>Human-Centered Design Thinking Framework</h2>
-          <p class="section-sub" style="margin-bottom:1.2rem;">How Redoin was researched, architected, and validated around real emergency needs.</p>
+          <p class="section-sub" style="margin-bottom:1.2rem;">How Vitalink was researched, architected, and validated around real emergency needs.</p>
           <div class="grid-3">
             <div class="stat-card">
               <span class="pill pill-verified">1. Empathize</span>
@@ -1161,7 +1330,7 @@
                   <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
                 </svg>
               </span>
-              <span class="brand-name">Redoin</span>
+              <span class="brand-name">Vitalink</span>
             </div>
             <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">
               Your Blood Can Be Someone’s Second Chance at Life. Connecting emergency transfusion needs with willing local donors within 5 km.
@@ -1207,7 +1376,7 @@
   </div>
 
   <!-- ==================== REUSABLE INFO / NOTIFICATIONS / ISSUES MODAL ==================== -->
-  <div id="app-modal" class="modal-overlay hidden">
+  <div id="app-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal-card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.85rem;">
         <h3 id="modal-title" style="margin:0;">Information</h3>
@@ -1222,7 +1391,7 @@
     </div>
   </div>
 
-  <div id="toast-stack" class="toast-stack"></div>
+  <div id="toast-stack" class="toast-stack" role="status" aria-live="polite"></div>
 
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"

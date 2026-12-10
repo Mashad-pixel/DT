@@ -158,7 +158,7 @@ def test_reason_and_litres_reach_the_donor_in_the_whatsapp_message(temp_db_path:
         er = client.post(
             "/api/platform/emergency-requests",
             headers=req_hdr,
-            json={
+            json={"patient_age": 40, "patient_gender": "male", 
                 "units_needed": 2,
                 "blood_group": "A+",
                 "manual_hospital_name": "Sunrise Trauma Care Hospital",

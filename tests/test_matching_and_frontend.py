@@ -50,7 +50,8 @@ def test_frontend_html_and_static_assets_are_served(temp_db_path: Path) -> None:
         index_res = client.get("/")
         assert index_res.status_code == 200
         assert "text/html" in index_res.headers["content-type"]
-        assert "Redoin" in index_res.text
+        assert "Vitalink" in index_res.text
+        assert "Redoin" not in index_res.text
         assert "Redobin" not in index_res.text
         assert "theme-status-label" not in index_res.text
         assert "EMERGENCY USE ONLY" in index_res.text
@@ -287,7 +288,8 @@ def test_public_hub_ask_blood_donate_search_nearest_and_demo_batches(
 
         overview = client.get("/api/hub/overview").json()
         assert overview["stats"]["total_donors"] == 44
-        assert len(overview["requests"]) == 8
+        # 6 seeded open requests + 2 seeded historical fulfilled requests + 2 extra batch requests.
+        assert len(overview["requests"]) == 10
 
         # 2. Search nearest donors for O+ (returns ranked eligible + excluded reasons)
         search = client.get(
@@ -728,11 +730,12 @@ def test_india_91_binary_gender_24h_session_auto_hospital_and_saved_profile_requ
         assert sug.status_code == 200
         assert sug.json()["suggested"] is not None
 
-        # 4. Submit emergency request sending ONLY packs + coordinates (saved login info + auto hospital + auto description)
+        # 4. Submit emergency request with the patient's details entered in the form (never copied from the requester's profile)
         er = client.post(
             "/api/platform/emergency-requests",
             headers=hdr,
-            json={
+            json={"blood_group": "O+", "patient_age": 26, "patient_gender": "female",
+                "patient_name": "Kavya Nair",
                 "units_needed": 4,
                 "latitude": 12.9716,
                 "longitude": 77.5946,
@@ -744,11 +747,12 @@ def test_india_91_binary_gender_24h_session_auto_hospital_and_saved_profile_requ
         assert req_card["patient_name"] == "Kavya Nair"
         assert req_card["patient_age"] == 26
         assert req_card["patient_gender"] == "female"
-        assert req_card["blood_group"] == "B+"
+        # The blood group entered on the form is used. The requester profile (B+) is not.
+        assert req_card["blood_group"] == "O+"
         assert req_card["units_needed"] == 4
         assert "Kavya Nair" in req_card["emergency_description"]
         assert "4 pack(s)" in req_card["emergency_description"]
-        assert "B+" in req_card["emergency_description"]
+        assert "O+" in req_card["emergency_description"]
         assert "26 yrs" in req_card["emergency_description"]
         assert "Female" in req_card["emergency_description"]
 
@@ -940,7 +944,7 @@ def test_pre_deploy_five_critical_flows_and_random_10digit_numbers(
         er_res = client.post(
             "/api/platform/emergency-requests",
             headers=req_hdr,
-            json={
+            json={"patient_age": 40, "patient_gender": "male", 
                 "blood_group": "A+",
                 "units_needed": 2,
                 "manual_hospital_name": "Pune Trauma & Cardiac Institute",

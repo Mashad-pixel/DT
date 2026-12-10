@@ -390,8 +390,9 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
         if resp_divya is not None:
             resp_divya.status = DonorResponseStatus.ACCEPTED.value
             resp_divya.responded_at = now_utc - timedelta(hours=2)
-            stjohns_req.units_fulfilled = 1
-            stjohns_req.tracking_stage = "Donation Coordinated"
+            stjohns_row = db.get(BloodRequest, stjohns_req.id)
+            stjohns_row.units_fulfilled = 1
+            stjohns_row.tracking_stage = "Donation Coordinated"
         resp_vikram = db.scalar(
             select(DonorResponse).where(
                 DonorResponse.request_id == stjohns_req.id,
@@ -414,8 +415,9 @@ def seed_demo_dataset(db: Session) -> dict[str, object]:
         if resp_tanvi is not None:
             resp_tanvi.status = DonorResponseStatus.ACCEPTED.value
             resp_tanvi.responded_at = now_utc - timedelta(hours=3)
-            apollo_req.units_fulfilled = 1
-            apollo_req.tracking_stage = "Donation Coordinated"
+            apollo_row = db.get(BloodRequest, apollo_req.id)
+            apollo_row.units_fulfilled = 1
+            apollo_row.tracking_stage = "Donation Coordinated"
 
     # 5. Historical Fulfilled Blood Requests (2 fulfilled)
     city_hosp = hospital_profiles_by_email.get(DEMO_HOSPITAL_EMAIL)
